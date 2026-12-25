@@ -40,3 +40,14 @@ jobs:
         with:
           name: vera-open-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Build Release APK (unsigned)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: ./gradlew assembleRelease --stacktrace
+
+      - name: Upload Release APK Artifact
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: vera-open-release-apk
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
