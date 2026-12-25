@@ -14,6 +14,13 @@ sealed interface VeraCommand {
     data class RunScene(val sceneId: String) : VeraCommand
     data class CreateOfferPost(val title: String, val caption: String, val offerTag: String) : VeraCommand
     data object ArmSecurity : VeraCommand
+    data class GenerateVideo(val prompt: String) : VeraCommand
+    data class SetFlashlight(val enabled: Boolean) : VeraCommand
+    data class AdjustVolume(val increase: Boolean) : VeraCommand
+    data class OpenApp(val appKey: String) : VeraCommand
+    data class SearchYouTube(val query: String) : VeraCommand
+    data class SearchWeb(val query: String) : VeraCommand
+    data class SetAlarm(val hour: Int, val minute: Int) : VeraCommand
 }
 
 data class AiEngineResponse(
@@ -23,12 +30,13 @@ data class AiEngineResponse(
 )
 
 /**
- * Fully offline bilingual (English + Tamil/Tanglish) intent parser so Vera works
- * immediately out of the box with zero API keys or internet access.
+ * Offline bilingual (English + Tamil/Tanglish) command & intent engine tuned for
+ * concise, fluent, Jarvis-style spoken responses and immediate hands-free execution.
  */
 object LocalIntentEngine {
 
     private val numberRegex = Regex("(\\d{1,3}(?:\\.\\d)?)")
+    private val timeRegex = Regex("(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?", RegexOption.IGNORE_CASE)
 
     fun process(
         prompt: String,
@@ -40,12 +48,90 @@ object LocalIntentEngine {
         val text = prompt.trim()
         val lower = text.lowercase()
 
-        // 1. Scene commands
+        // 0. Realistic AI Video Generation (English + Tamil/Tanglish)
+        if (lower.contains("video") || lower.contains("வீடியோ") || lower.contains("reel") || lower.contains("movie") || lower.contains("film")) {
+            val cleanedPrompt = text
+                .replace(
+                    Regex("(?i)\\b(generate|create|make|produce|render|show|me|a|an|free|realistic|cinematic|ai|video|reel|of|about|please|for)\\b"),
+                    " "
+                )
+                .replace(Regex("(வீடியோ|உருவாக்கு|பண்ணு|கிரியேட்|ரியலிஸ்டிக்)"), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+                .ifBlank { "dramatic cinematic sunset over coastal city realistic 4k" }
+            return AiEngineResponse(
+                replyText = "On it. Generating your realistic cinematic video now.",
+                commands = listOf(VeraCommand.GenerateVideo(cleanedPrompt))
+            )
+        }
+
+        // 1. Flashlight / Torch control on phone
+        if (lower.contains("flashlight") || lower.contains("torch") || lower.contains("டார்ச்")) {
+            val turnOff = hasOffKeyword(lower)
+            return AiEngineResponse(
+                replyText = if (turnOff) "Flashlight off." else "Flashlight on.",
+                commands = listOf(VeraCommand.SetFlashlight(!turnOff))
+            )
+        }
+
+        // 2. Volume control
+        if (lower.contains("volume") || lower.contains("sound") || lower.contains("சத்தம்")) {
+            val down = lower.contains("down") || lower.contains("low") || lower.contains("reduce") || lower.contains("quiet") || lower.contains("குறை")
+            return AiEngineResponse(
+                replyText = if (down) "Lowering volume." else "Raising volume.",
+                commands = listOf(VeraCommand.AdjustVolume(increase = !down))
+            )
+        }
+
+        // 3. Alarm
+        if (lower.contains("alarm") || lower.contains("அலாரம்")) {
+            val match = timeRegex.find(lower)
+            var hour = match?.groupValues?.get(1)?.toIntOrNull() ?: 7
+            val minute = match?.groupValues?.get(2)?.toIntOrNull() ?: 0
+            val ampm = match?.groupValues?.get(3)?.lowercase().orEmpty()
+            if (ampm == "pm" && hour < 12) hour += 12
+            if (ampm == "am" && hour == 12) hour = 0
+            return AiEngineResponse(
+                replyText = "Alarm set for $hour:${minute.toString().padStart(2, '0')}.",
+                commands = listOf(VeraCommand.SetAlarm(hour, minute))
+            )
+        }
+
+        // 4. YouTube search or open app
+        if (lower.contains("youtube") && (lower.contains("play") || lower.contains("search") || lower.contains("find"))) {
+            val query = text.replace(Regex("(?i)(open|youtube|play|search|find|on|for|in)"), " ").trim().ifBlank { "music" }
+            return AiEngineResponse(
+                replyText = "Playing $query on YouTube.",
+                commands = listOf(VeraCommand.SearchYouTube(query))
+            )
+        }
+        val appKeywords = mapOf(
+            "youtube" to "youtube",
+            "whatsapp" to "whatsapp",
+            "maps" to "maps",
+            "instagram" to "instagram",
+            "spotify" to "spotify",
+            "camera" to "camera",
+            "கேமரா" to "camera",
+            "settings" to "settings",
+            "dialer" to "dialer"
+        )
+        if (lower.contains("open") || lower.contains("launch") || lower.contains("திற")) {
+            val matched = appKeywords.entries.firstOrNull { (k, _) -> lower.contains(k) }
+            if (matched != null) {
+                return AiEngineResponse(
+                    replyText = "Opening ${matched.value}.",
+                    commands = listOf(VeraCommand.OpenApp(matched.value))
+                )
+            }
+        }
+
+        // 5. Scene commands
         if (lower.contains("closing") || lower.contains("lockdown") || lower.contains("மூடு") || lower.contains("shop close")) {
             val scene = scenes.firstOrNull { it.name.contains("closing", ignoreCase = true) }
             if (scene != null) {
                 return AiEngineResponse(
-                    replyText = "Running \"${scene.name}\" — switching off idle lights, locking entrances, and securing the store.",
+                    replyText = "Closing lockdown engaged. Lights off, doors locked, security armed.",
                     commands = listOf(VeraCommand.RunScene(scene.id), VeraCommand.ArmSecurity)
                 )
             }
@@ -54,7 +140,7 @@ object LocalIntentEngine {
             val scene = scenes.firstOrNull { it.name.contains("morning", ignoreCase = true) }
             if (scene != null) {
                 return AiEngineResponse(
-                    replyText = "Running \"${scene.name}\" — powering up showroom lighting, glow signage, and comfortable cooling.",
+                    replyText = "Good morning. Showroom lights and climate are online.",
                     commands = listOf(VeraCommand.RunScene(scene.id))
                 )
             }
@@ -63,7 +149,7 @@ object LocalIntentEngine {
             val scene = scenes.firstOrNull { it.name.contains("energy", ignoreCase = true) }
             if (scene != null) {
                 return AiEngineResponse(
-                    replyText = "Activated \"${scene.name}\" to dim lights and raise thermostat target for lower power draw.",
+                    replyText = "Energy saver active.",
                     commands = listOf(VeraCommand.RunScene(scene.id))
                 )
             }
@@ -72,18 +158,18 @@ object LocalIntentEngine {
             val scene = scenes.firstOrNull { it.name.contains("evening", ignoreCase = true) }
             if (scene != null) {
                 return AiEngineResponse(
-                    replyText = "Running \"${scene.name}\" — setting cozy living room lamps and home climate.",
+                    replyText = "Welcome home. Setting evening ambience.",
                     commands = listOf(VeraCommand.RunScene(scene.id))
                 )
             }
         }
 
-        // 2. Lock / Security commands
-        if (lower.contains("unlock") || lower.contains("திற") && (lower.contains("door") || lower.contains("கதவு") || lower.contains("lock"))) {
+        // 6. Lock / Security commands
+        if (lower.contains("unlock") || (lower.contains("திற") && (lower.contains("door") || lower.contains("கதவு") || lower.contains("lock")))) {
             val lock = findMatchingDevice(lower, devices, DeviceType.LOCK)
             if (lock != null) {
                 return AiEngineResponse(
-                    replyText = "For security, unlocking \"${lock.name}\" requires your confirmation if PIN protection is enabled. Requesting unlock now.",
+                    replyText = "Unlocking ${lock.name}.",
                     commands = listOf(VeraCommand.SetLock(lock.id, locked = false))
                 )
             }
@@ -94,27 +180,26 @@ object LocalIntentEngine {
             val toLock = if (lower.contains("all") || targetLock == null) locks else listOf(targetLock)
             if (toLock.isNotEmpty()) {
                 return AiEngineResponse(
-                    replyText = "Locked ${toLock.joinToString { it.name }} and armed security monitoring.",
+                    replyText = "All doors locked. Security armed.",
                     commands = toLock.map { VeraCommand.SetLock(it.id, locked = true) } + VeraCommand.ArmSecurity
                 )
             }
         }
 
-        // 3. Thermostat / AC temperature commands
+        // 7. Thermostat / AC temperature commands
         if (lower.contains("ac") || lower.contains("thermostat") || lower.contains("temp") || lower.contains("cool") || lower.contains("ஏசி")) {
             val ac = findMatchingDevice(lower, devices, DeviceType.THERMOSTAT)
             if (ac != null) {
-                val turnOff = hasOffKeyword(lower)
-                if (turnOff) {
+                if (hasOffKeyword(lower)) {
                     return AiEngineResponse(
-                        replyText = "Switched off ${ac.name}.",
+                        replyText = "Air conditioning off.",
                         commands = listOf(VeraCommand.ToggleDevice(ac.id, false))
                     )
                 }
                 val parsedTemp = numberRegex.find(lower)?.value?.toFloatOrNull()?.coerceIn(16f, 30f)
                 return if (parsedTemp != null) {
                     AiEngineResponse(
-                        replyText = "Set ${ac.name} target temperature to ${"%.1f".format(parsedTemp)}°C.",
+                        replyText = "Setting climate to ${"%.0f".format(parsedTemp)} degrees.",
                         commands = listOf(
                             VeraCommand.ToggleDevice(ac.id, true),
                             VeraCommand.SetThermostat(ac.id, parsedTemp)
@@ -122,13 +207,13 @@ object LocalIntentEngine {
                     )
                 } else {
                     AiEngineResponse(
-                        replyText = "${ac.name} is currently at ${ac.currentTemp}°C (target ${ac.targetTemp}°C). Say e.g. \"Set AC to 22°C\" to adjust."
+                        replyText = "Currently ${"%.0f".format(ac.currentTemp)} degrees, target ${"%.0f".format(ac.targetTemp)}."
                     )
                 }
             }
         }
 
-        // 4. Lighting / Dimming commands (English + Tamil)
+        // 8. Lighting / Dimming commands (English + Tamil)
         if (lower.contains("light") || lower.contains("lamp") || lower.contains("dim") ||
             lower.contains("விளக்கு") || lower.contains("லைட்")
         ) {
@@ -147,7 +232,7 @@ object LocalIntentEngine {
                 } else null
                 if (pct != null) {
                     return AiEngineResponse(
-                        replyText = "Dimmed ${matchedLights.joinToString { it.name }} to $pct%.",
+                        replyText = "Dimming lights to $pct percent.",
                         commands = matchedLights.map { VeraCommand.DimDevice(it.id, pct) }
                     )
                 }
@@ -159,73 +244,72 @@ object LocalIntentEngine {
                     else -> !matchedLights.first().isOn
                 }
                 return AiEngineResponse(
-                    replyText = "Turned ${if (targetState) "ON" else "OFF"} ${matchedLights.joinToString { it.name }}.",
+                    replyText = if (targetState) "Lights on." else "Lights off.",
                     commands = matchedLights.map { VeraCommand.ToggleDevice(it.id, targetState) }
                 )
             }
         }
 
-        // 5. Business: Review reply drafting
+        // 9. Business: Review reply summary (never auto-posts)
         if (lower.contains("review") || lower.contains("reply") || lower.contains("ரிவ்யூ")) {
             val pending = reviews.filter { it.status == ReviewStatus.PENDING }
-            if (pending.isEmpty()) {
-                return AiEngineResponse("Great news — all customer reviews have been answered! Your reply rate is 100%.")
+            return if (pending.isEmpty()) {
+                AiEngineResponse("All reviews are answered.")
+            } else {
+                val top = pending.first()
+                AiEngineResponse("You have ${pending.size} pending reviews. Top draft for ${top.author}: ${top.aiDraftReply}")
             }
-            val top = pending.first()
-            return AiEngineResponse(
-                replyText = "You have ${pending.size} pending review(s). Here's the top draft for ${top.author} (${top.rating}★):\n\n\"${top.aiDraftReply}\"\n\nOpen Business → Reviews to edit, approve, and post (Vera never posts without your approval)."
-            )
         }
 
-        // 6. Business: Create offer / promotional post
-        if (lower.contains("offer") || lower.contains("post") || lower.contains("promo") || lower.contains("caption") || lower.contains("ஆஃபர்")) {
+        // 10. Business: Offer post creation
+        if (lower.contains("offer") || lower.contains("post") || lower.contains("promo") || lower.contains("ஆஃபர்")) {
             val discount = numberRegex.find(lower)?.value?.let { "$it% OFF" } ?: "WEEKEND DEAL"
             val title = "Fresh $discount at $businessName"
-            val caption = "Limited-time $discount on customer favorites at $businessName! Visit us today or message for fast pickup & UPI checkout."
+            val caption = "Limited-time $discount on favorites at $businessName!"
             return AiEngineResponse(
-                replyText = "I drafted a new offer post in Business → Studio:\n\n\"$caption\"\n\nYou can enhance your photo lighting/contrast and schedule it anytime.",
+                replyText = "Offer draft created for $discount.",
                 commands = listOf(VeraCommand.CreateOfferPost(title, caption, discount))
             )
         }
 
-        // 7. Energy / Status / Cameras summary
-        if (lower.contains("energy") || lower.contains("power") || lower.contains("watt") || lower.contains("status") || lower.contains("camera")) {
-            val activeCount = devices.count { it.isOn }
-            val totalWatts = devices.sumOf { it.powerWatts }
-            val motionCams = devices.filter { it.type == DeviceType.CAMERA && it.motionDetected }
-            val motionNote = if (motionCams.isNotEmpty()) {
-                " Motion alert active on: ${motionCams.joinToString { it.name }}."
-            } else {
-                " No active motion alerts."
+        // 11. Web Search
+        if (lower.contains("search") || lower.contains("google") || lower.contains("who is") || lower.contains("what is")) {
+            val q = text.replace(Regex("(?i)(search|google|for)"), " ").trim()
+            if (q.isNotBlank()) {
+                return AiEngineResponse(
+                    replyText = "Searching for $q.",
+                    commands = listOf(VeraCommand.SearchWeb(q))
+                )
             }
+        }
+
+        // 12. Conversational greeting & status
+        if (lower.contains("hi") || lower.contains("hello") || lower.contains("vanakkam") || lower.contains("hey vera") || lower.contains("வணக்கம்")) {
             return AiEngineResponse(
-                replyText = "Live status: $activeCount/${devices.size} devices active drawing ~$totalWatts W.$motionNote Open Home to inspect individual controls or Business → Insights for trends."
+                if (text.any { it in '\u0B80'..'\u0BFF' }) "வணக்கம். நான் வேரா, தயாராக இருக்கிறேன்."
+                else "Ready whenever you are."
             )
         }
 
-        // Default helpful response
+        if (lower.contains("status") || lower.contains("energy") || lower.contains("power") || lower.contains("camera")) {
+            val activeCount = devices.count { it.isOn }
+            val totalWatts = devices.sumOf { it.powerWatts }
+            return AiEngineResponse("$activeCount systems active, drawing $totalWatts watts. Security nominal.")
+        }
+
         return AiEngineResponse(
-            replyText = "I heard: \"$text\". In offline mode I can instantly control lights, locks, AC, and scenes (English & Tamil), check status, summarize pending reviews, or draft offer posts. Add an OpenAI, Claude, Gemini, or Ollama endpoint in Settings for open-ended reasoning!"
+            "Standing by. Say a command, or ask me to generate a realistic video."
         )
     }
 
-    fun generateReviewReply(review: CustomerReview, businessName: String): String {
-        return when {
-            review.rating >= 5 ->
-                "Thank you so much, ${review.author}! We're thrilled you had a great experience at $businessName and look forward to seeing you again soon!"
-            review.rating == 4 ->
-                "Thank you for visiting $businessName and sharing your kind rating, ${review.author}! We truly appreciate your feedback and keep improving every week."
-            review.rating == 3 ->
-                "Thanks for your honest feedback, ${review.author}. We'd love to make your next visit to $businessName a 5-star experience — please feel free to share what we can improve."
-            else ->
-                "We're sincerely sorry for the inconvenience, ${review.author}. At $businessName we take this seriously — please reach out directly so our team can make it right right away."
-        }
+    fun generateReviewReply(review: CustomerReview, businessName: String): String = when {
+        review.rating >= 5 -> "Thank you so much, ${review.author}! We look forward to seeing you again at $businessName."
+        review.rating == 4 -> "Thanks for visiting $businessName, ${review.author}! We appreciate your feedback."
+        else -> "We're sorry for the inconvenience, ${review.author}. Please reach out so our team can make it right."
     }
 
-    fun optimizeCaption(title: String, offerTag: String, businessName: String): String {
-        val tag = offerTag.ifBlank { "LIMITED OFFER" }
-        return "$title — $tag at $businessName! Open today with friendly service, instant UPI billing & easy pickup. Tap to message or visit us now!"
-    }
+    fun optimizeCaption(title: String, offerTag: String, businessName: String): String =
+        "$title — ${offerTag.ifBlank { "LIMITED OFFER" }} at $businessName!"
 
     private fun findMatchingDevice(lower: String, devices: List<SmartDevice>, type: DeviceType): SmartDevice? {
         val candidates = devices.filter { it.type == type }

@@ -31,6 +31,8 @@ class BusinessAndSnapshotTest {
         assertEquals(original.scenes.size, decoded.scenes.size)
         assertEquals(original.reviews.size, decoded.reviews.size)
         assertEquals(original.profile.name, decoded.profile.name)
-        assertTrue(decoded.settings.confirmSensitiveActions)
+        assertTrue(decoded.settings.ownerVoiceOnly)
+        assertTrue(decoded.settings.autoListenLoop)
+        assertTrue(decoded.settings.hapticsEnabled)
     }
 }

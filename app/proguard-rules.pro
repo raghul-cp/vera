@@ -14,3 +14,10 @@
 -keepclasseswithmembers class com.vera.open.data.model.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+-keep,includedescriptorclasses class com.vera.open.voice.**$$serializer { *; }
+-keepclassmembers class com.vera.open.voice.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.vera.open.voice.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}

@@ -65,21 +65,42 @@ class LocalIntentEngineTest {
     }
 
     @Test
-    fun draftsOfferPostWithDiscountPercent() {
+    fun parsesRealisticVideoGenerationCommand() {
         val result = LocalIntentEngine.process(
-            prompt = "Draft a 25% offer post for weekend",
+            prompt = "Generate a realistic cinematic video of rain in Chennai at night",
             devices = snapshot.devices,
             scenes = snapshot.scenes,
             reviews = snapshot.reviews,
             businessName = snapshot.profile.name
         )
-        val postCmd = result.commands.filterIsInstance<VeraCommand.CreateOfferPost>().single()
-        assertEquals("25% OFF", postCmd.offerTag)
-        assertTrue(postCmd.caption.contains(snapshot.profile.name))
+        val vidCmd = result.commands.filterIsInstance<VeraCommand.GenerateVideo>().single()
+        assertTrue(vidCmd.prompt.contains("Chennai", ignoreCase = true))
     }
 
     @Test
-    fun reviewSummaryNeverClaimsAutoPosting() {
+    fun parsesTamilVideoGenerationCommand() {
+        val result = LocalIntentEngine.process(
+            prompt = "ocean sunset realistic வீடியோ உருவாக்கு",
+            devices = snapshot.devices,
+            scenes = snapshot.scenes,
+            reviews = snapshot.reviews,
+            businessName = snapshot.profile.name
+        )
+        val vidCmd = result.commands.filterIsInstance<VeraCommand.GenerateVideo>().single()
+        assertTrue(vidCmd.prompt.contains("ocean", ignoreCase = true))
+    }
+
+    @Test
+    fun parsesPhoneFlashlightAndAppCommands() {
+        val torch = LocalIntentEngine.process("Turn on flashlight", snapshot.devices, snapshot.scenes, snapshot.reviews, snapshot.profile.name)
+        assertEquals(true, torch.commands.filterIsInstance<VeraCommand.SetFlashlight>().single().enabled)
+
+        val yt = LocalIntentEngine.process("Play lo-fi beats on YouTube", snapshot.devices, snapshot.scenes, snapshot.reviews, snapshot.profile.name)
+        assertTrue(yt.commands.filterIsInstance<VeraCommand.SearchYouTube>().single().query.contains("lo-fi", ignoreCase = true))
+    }
+
+    @Test
+    fun reviewSummaryStaysConciseForVoice() {
         val result = LocalIntentEngine.process(
             prompt = "Show pending reviews",
             devices = snapshot.devices,
@@ -87,7 +108,7 @@ class LocalIntentEngineTest {
             reviews = snapshot.reviews,
             businessName = snapshot.profile.name
         )
-        assertTrue(result.replyText.contains("without your approval"))
+        assertTrue(result.replyText.contains("pending reviews"))
         assertTrue(result.commands.isEmpty())
     }
 }

@@ -11,7 +11,7 @@ enum class ControllerMode(val displayName: String, val subtitle: String) {
 
 @Serializable
 enum class AiProvider(val displayName: String, val defaultModel: String, val defaultBaseUrl: String) {
-    OFFLINE_LOCAL("Vera Local AI", "intent-engine-v2", ""),
+    OFFLINE_LOCAL("Vera Local AI", "intent-engine-v3", ""),
     OPENAI("OpenAI", "gpt-4o-mini", "https://api.openai.com/v1"),
     ANTHROPIC("Anthropic Claude", "claude-3-5-sonnet-20241022", "https://api.anthropic.com/v1"),
     GEMINI("Google Gemini", "gemini-2.0-flash", "https://generativelanguage.googleapis.com/v1beta"),
@@ -26,6 +26,13 @@ enum class ThemeMode(val displayName: String) {
 }
 
 @Serializable
+enum class VideoProviderMode(val displayName: String) {
+    FREE_CINEMATIC_FRAMES("Free Realistic Reel"),
+    HF_SPACE_GRADIO("HuggingFace Space"),
+    LOCAL_VIDEO_API("Local ComfyUI/MP4")
+}
+
+@Serializable
 data class AppSettings(
     val controllerMode: ControllerMode = ControllerMode.SIMULATED,
     val controllerBaseUrl: String = "http://192.168.1.50:3480",
@@ -34,9 +41,19 @@ data class AppSettings(
     val aiBaseUrl: String = "",
     val aiModel: String = AiProvider.OFFLINE_LOCAL.defaultModel,
     val aiApiKey: String = "",
-    val voiceLanguageTag: String = "en-US",
-    val ttsEnabled: Boolean = false,
-    val confirmSensitiveActions: Boolean = true,
+    val voiceLanguageTag: String = "en-IN",
+    val ttsEnabled: Boolean = true,
+    val ttsPitch: Float = 0.88f,
+    val ttsRate: Float = 1.03f,
+    val autoListenLoop: Boolean = true,
+    val ownerVoiceOnly: Boolean = true,
+    val voiceMatchThreshold: Float = 0.82f,
+    val hapticsEnabled: Boolean = true,
+    val chimesEnabled: Boolean = true,
+    val videoProviderMode: VideoProviderMode = VideoProviderMode.FREE_CINEMATIC_FRAMES,
+    val videoEndpoint: String = "",
+    val videoToken: String = "",
+    val confirmSensitiveActions: Boolean = false,
     val securityPin: String = "1234",
     val securityArmed: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.DARK
