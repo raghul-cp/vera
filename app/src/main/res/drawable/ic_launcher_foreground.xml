@@ -1,0 +1,25 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer smart home shield outline -->
+    <path
+        android:pathData="M54,24 L78,42 L78,66 C78,76 66,83 54,87 C42,83 30,76 30,66 L30,42 Z"
+        android:strokeColor="#4CDAC0"
+        android:strokeWidth="3.5"
+        android:strokeLineJoin="round"
+        android:fillColor="#1A4CDAC0" />
+    <!-- Stylized V glyph representing Vera -->
+    <path
+        android:pathData="M41,47 L54,72 L67,47"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="6.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <!-- AI Spark dot above the V -->
+    <path
+        android:pathData="M54,34 L56.5,40.5 L63,43 L56.5,45.5 L54,52 L51.5,45.5 L45,43 L51.5,40.5 Z"
+        android:fillColor="#F4B23A" />
+</vector>
