@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -35,7 +36,6 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Storefront
-import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -73,6 +73,7 @@ import com.vera.open.data.business.GeneratedPoster
 import com.vera.open.data.model.AiProvider
 import com.vera.open.data.model.AppSettings
 import com.vera.open.data.model.ControllerMode
+import com.vera.open.data.model.CustomerInquiry
 import com.vera.open.data.model.CustomerReview
 import com.vera.open.data.model.VideoProviderMode
 import com.vera.open.ui.VeraVoiceUiState
@@ -117,6 +118,9 @@ fun JarvisOrbScreen(
     onGeneratePoster: (String, String, String) -> Unit,
     onSharePoster: (GeneratedPoster) -> Unit,
     onApproveAndSendReview: (CustomerReview) -> Unit,
+    onToggleDevice: (String) -> Unit,
+    onRunScene: (String) -> Unit,
+    onResolveInquiry: (CustomerInquiry) -> Unit,
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
     onSelectAiProvider: (AiProvider) -> Unit
 ) {
@@ -513,9 +517,9 @@ fun JarvisOrbScreen(
                 .background(Color(0xFF19D3F3).copy(alpha = 0.14f))
         ) {
             Icon(
-                imageVector = Icons.Rounded.TrendingUp,
+                imageVector = Icons.AutoMirrored.Rounded.TrendingUp,
                 contentDescription = null,
-                tint = Color(0xFF19D3F3).copy(alpha = 0.88f),
+                tint = Color(0xFF38BDF8).copy(alpha = 0.9f),
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -588,13 +592,19 @@ fun JarvisOrbScreen(
                 containerColor = Color(0xFF0A1419)
             ) {
                 BusinessAutoPanel(
-                    businessName = uiState.snapshot.profile.name,
+                    profile = uiState.snapshot.profile,
+                    devices = uiState.snapshot.devices,
+                    scenes = uiState.snapshot.scenes,
                     reviews = uiState.snapshot.reviews,
+                    inquiries = uiState.snapshot.inquiries,
                     latestPoster = uiState.latestPoster,
                     isGeneratingPoster = uiState.isGeneratingPoster,
                     onGeneratePoster = onGeneratePoster,
                     onSharePoster = onSharePoster,
-                    onApproveAndSendReview = onApproveAndSendReview
+                    onApproveAndSendReview = onApproveAndSendReview,
+                    onToggleDevice = onToggleDevice,
+                    onRunScene = onRunScene,
+                    onResolveInquiry = onResolveInquiry
                 )
             }
         }

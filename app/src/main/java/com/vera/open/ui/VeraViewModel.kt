@@ -485,6 +485,35 @@ class VeraViewModel(application: Application) : AndroidViewModel(application) {
         PhoneActionExecutor.openWhatsAppMessage(appContext, review.aiDraftReply)
     }
 
+    fun toggleDeviceById(deviceId: String) {
+        val d = _voiceState.value.snapshot.devices.firstOrNull { it.id == deviceId } ?: return
+        val settings = _voiceState.value.snapshot.settings
+        if (d.type == DeviceType.LOCK) {
+            val nextLock = !d.isLocked
+            viewModelScope.launch { activeController(settings.controllerMode).setLock(settings, d, nextLock) }
+            mutateSnapshot { snap -> snap.copy(devices = snap.devices.map { if (it.id == deviceId) it.copy(isLocked = nextLock) else it }) }
+        } else {
+            val nextOn = !d.isOn
+            viewModelScope.launch { activeController(settings.controllerMode).setSwitch(settings, d, nextOn) }
+            mutateSnapshot { snap ->
+                snap.copy(devices = snap.devices.map {
+                    if (it.id == deviceId) it.copy(isOn = nextOn).let { u -> u.copy(powerWatts = estimatePowerWatts(u)) } else it
+                })
+            }
+        }
+    }
+
+    fun triggerScene(sceneId: String) {
+        runScene(sceneId)
+    }
+
+    fun resolveInquiry(inquiry: com.vera.open.data.model.CustomerInquiry) {
+        mutateSnapshot { snap ->
+            snap.copy(inquiries = snap.inquiries.map { if (it.id == inquiry.id) it.copy(resolved = true) else it })
+        }
+        PhoneActionExecutor.openWhatsAppMessage(appContext, inquiry.aiDraftReply)
+    }
+
     private fun runScene(sceneId: String) {
         val scene = _voiceState.value.snapshot.scenes.firstOrNull { it.id == sceneId } ?: return
         mutateSnapshot { snap ->

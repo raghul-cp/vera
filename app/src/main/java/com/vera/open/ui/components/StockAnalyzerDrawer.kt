@@ -15,9 +15,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.TrendingUp
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -67,7 +67,7 @@ fun StockAnalyzerPanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.TrendingUp, null, tint = Color(0xFF19D3F3))
+                Icon(Icons.AutoMirrored.Rounded.TrendingUp, null, tint = Color(0xFF38BDF8))
                 Spacer(Modifier.width(8.dp))
                 Column {
                     Text("Stock & ETF Growth Analyzer", style = MaterialTheme.typography.titleMedium, color = Color.White)
@@ -82,7 +82,7 @@ fun StockAnalyzerPanel(
                         onSpeakSummary("பாஸ், இப்போ ஸ்ட்ராங் குரோத் ஸ்கோர்ல இருக்கறது ${top.symbol}. ஸ்கோர் நூத்துக்கு $score, விலை ${"%.1f".format(top.price)}, RSI ${"%.0f".format(top.rsi14)}. டிரெண்ட் ${top.bias} — இது கல்விக்கான டெக்னிக்கல் அனாலிசிஸ் மட்டும்தான், இன்வெஸ்ட் பண்ணும் முன் ரிஸ்க் செக் பண்ணுங்க.")
                     }
                 }) {
-                    Icon(Icons.Rounded.VolumeUp, null, tint = Color(0xFFFFB733))
+                    Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, tint = Color(0xFFFFB733))
                 }
                 IconButton(onClick = onRefresh, enabled = !isLoading) {
                     if (isLoading) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)

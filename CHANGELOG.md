@@ -2,6 +2,14 @@
 
 All notable changes to Vera Open will be documented in this file.
 
+## [4.0.0] - 2026-12-25
+
+### Changed & Fixed
+- **Fixed `"App not installed"` Conflict**: Changed `applicationId` to **`com.vera.sky`** (app label **Vera Sky**) so it installs cleanly side-by-side without signature conflict against any previously installed `com.vera.open` build.
+- **Broad Android OEM Compatibility**: Set `targetSdk = 34`, `android:extractNativeLibs="true"`, and explicit **V1 + V2 + V3 APK signing** verified with `zipalign -c -p 4` and `apksigner verify --verbose`.
+- **ChatGPT Sky Fluid Voice Orb Redesign**: Upgraded the zero-text voice orb into a celestial liquid-cloud Sky sphere with morphing organic silhouette, swirling clipped clouds, glass specular highlights, and silky expanding aurora ripples (keeping all v3.2.0 Tamil JARVIS, Voice Approvals, Link Workflow, Views Audit, 10-min Script-to-MP4 Engine, Auto Poster Studio, and Stock & ETF Growth Analyzer features intact).
+- Zero Kotlin deprecation warnings (`AutoMirrored` icons).
+
 ## [3.2.0] - 2026-12-25
 
 ### Added

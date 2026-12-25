@@ -50,6 +50,9 @@ class MainActivity : ComponentActivity() {
                     onGeneratePoster = vm::generateBusinessPoster,
                     onSharePoster = vm::sharePoster,
                     onApproveAndSendReview = vm::approveAndSendReview,
+                    onToggleDevice = vm::toggleDeviceById,
+                    onRunScene = vm::triggerScene,
+                    onResolveInquiry = vm::resolveInquiry,
                     onUpdateSettings = vm::updateSettings,
                     onSelectAiProvider = vm::selectAiProvider
                 )
