@@ -19,6 +19,7 @@
         <package android:name="com.google.android.apps.maps" />
         <package android:name="com.instagram.android" />
         <package android:name="com.spotify.music" />
+        <package android:name="com.android.chrome" />
     </queries>
 
     <application
@@ -43,7 +44,24 @@
                 <action android:name="android.intent.action.VOICE_COMMAND" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
+
+        <service
+            android:name=".accessibility.VeraAccessibilityService"
+            android:exported="true"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/vera_accessibility_service" />
+        </service>
     </application>
 
 </manifest>

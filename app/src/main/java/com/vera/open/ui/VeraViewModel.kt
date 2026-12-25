@@ -5,6 +5,8 @@ import android.media.AudioManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.vera.open.actions.PhoneActionExecutor
+import com.vera.open.data.ai.ConversationTurn
+import com.vera.open.data.ai.LocalIntentEngine
 import com.vera.open.data.ai.RemoteLlmEngine
 import com.vera.open.data.ai.VeraCommand
 import com.vera.open.data.controller.HomeAssistantController
@@ -12,7 +14,12 @@ import com.vera.open.data.controller.SimulatedController
 import com.vera.open.data.controller.SmartHomeController
 import com.vera.open.data.controller.VeraLuupController
 import com.vera.open.data.controller.estimatePowerWatts
+import com.vera.open.data.creator.CreatorGrowthEngine
+import com.vera.open.data.links.InspectedLink
+import com.vera.open.data.links.LinkKind
+import com.vera.open.data.links.LinkWorkflowEngine
 import com.vera.open.data.local.VeraLocalStore
+import com.vera.open.data.memory.VeraMemoryStore
 import com.vera.open.data.model.AiProvider
 import com.vera.open.data.model.AppSettings
 import com.vera.open.data.model.CampaignPost
@@ -22,6 +29,7 @@ import com.vera.open.data.model.HvacMode
 import com.vera.open.data.model.PostStatus
 import com.vera.open.data.model.VeraSnapshot
 import com.vera.open.data.model.VideoProviderMode
+import com.vera.open.data.trading.MarketSignalEngine
 import com.vera.open.data.video.FreeVideoEngine
 import com.vera.open.data.video.GeneratedVideoResult
 import com.vera.open.data.video.VideoMode
@@ -30,22 +38,41 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
+
+data class PendingVoiceApproval(
+    val question: String,
+    val confirmedReply: String,
+    val commands: List<VeraCommand>
+)
 
 data class VeraVoiceUiState(
     val snapshot: VeraSnapshot,
     val isGeneratingVideo: Boolean = false,
     val videoProgress: Float = 0f,
     val activeVideo: GeneratedVideoResult? = null,
-    val showVideoOverlay: Boolean = false
+    val showVideoOverlay: Boolean = false,
+    val awaitingVoiceApproval: Boolean = false,
+    val hasPendingLink: Boolean = false
 )
 
 class VeraViewModel(application: Application) : AndroidViewModel(application) {
 
     private val appContext = application.applicationContext
     private val store = VeraLocalStore(appContext)
+    private val memoryStore = VeraMemoryStore(appContext)
+
     private val _voiceState = MutableStateFlow(VeraVoiceUiState(snapshot = store.load()))
     val voiceState: StateFlow<VeraVoiceUiState> = _voiceState.asStateFlow()
+
+    private val history = mutableListOf<ConversationTurn>()
+    private var pendingApproval: PendingVoiceApproval? = null
+    private var pendingLink: InspectedLink? = null
+    private var suggestedVideoPrompt: String? = null
 
     private fun activeController(mode: ControllerMode): SmartHomeController = when (mode) {
         ControllerMode.SIMULATED -> SimulatedController
@@ -61,105 +88,253 @@ class VeraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun takeDailyGreetingIfDue(): String? {
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        if (!memoryStore.shouldGreetToday(today)) return null
+        memoryStore.markGreetedToday(today)
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val part = when (hour) {
+            in 4..11 -> "morning"
+            in 12..16 -> "afternoon"
+            else -> "evening"
+        }
+        return if (_voiceState.value.snapshot.settings.strictTamilReplies ||
+            _voiceState.value.snapshot.settings.voiceLanguageTag == "ta-IN"
+        ) {
+            "வணக்கம் பாஸ், எல்லா சிஸ்டமும் ஆன்லைன். என்ன டாஸ்க் பண்ணணும்?"
+        } else {
+            "Good $part, boss. All systems online. What's the task?"
+        }
+    }
+
     /**
-     * Parses spoken input via LocalIntentEngine + optional Remote LLM,
-     * automatically executes smart home, phone, and video commands, and
-     * invokes [onSpokenReply] with the concise fluent response.
+     * Accepts any shared or pasted link (YouTube, Instagram, GitHub, or Web),
+     * inspects real public metadata, and asks the user BY VOICE in Tamil what to do!
+     */
+    fun handleIncomingLink(rawText: String, onAskByVoice: (String) -> Unit) {
+        val url = LinkWorkflowEngine.extractFirstUrl(rawText)
+        if (url == null) {
+            onAskByVoice("பாஸ், கிளிப்போர்ட்ல எந்த லிங்கும் கிடைக்கல. ஏதாச்சும் YouTube, Instagram, இல்ல GitHub லிங்க் காப்பி பண்ணி தட்டுங்க.")
+            return
+        }
+        viewModelScope.launch {
+            val inspected = LinkWorkflowEngine.inspect(url)
+            pendingLink = inspected
+            _voiceState.update { it.copy(hasPendingLink = true, awaitingVoiceApproval = true) }
+            val forceTamil = _voiceState.value.snapshot.settings.strictTamilReplies ||
+                _voiceState.value.snapshot.settings.voiceLanguageTag == "ta-IN"
+            val q = if (forceTamil) inspected.buildTamilQuestion() else inspected.buildEnglishQuestion()
+            recordTurn(url, q)
+            onAskByVoice(q)
+        }
+    }
+
+    /**
+     * Handles voice input end-to-end:
+     * - Evaluates YES/NO for pending voice approvals purely by voice.
+     * - Answers what to do with a pasted/shared link and executes automatically.
+     * - Parses instant intents or calls live conversational AI (Tamil-first Boss persona).
      */
     fun processVoiceCommand(
         spokenText: String,
         onSpokenReply: (String) -> Unit,
+        onApprovalAsked: (String) -> Unit = {},
         onVideoStarted: () -> Unit = {},
         onVideoReady: () -> Unit = {},
         onVideoFailed: () -> Unit = {}
     ) {
+        val clean = spokenText.trim()
+        if (clean.isEmpty()) return
+        val lower = clean.lowercase()
+
+        // 0. If user pasted/shared a link and just replied by voice what task to run!
+        val linkCtx = pendingLink
+        if (linkCtx != null && pendingApproval == null) {
+            if (LocalIntentEngine.isApprovalNo(clean)) {
+                pendingLink = null
+                _voiceState.update { it.copy(hasPendingLink = false, awaitingVoiceApproval = false) }
+                onSpokenReply("சரி பாஸ், அந்த லிங்கை விட்டுட்டேன்.")
+                return
+            }
+            pendingLink = null
+            _voiceState.update { it.copy(hasPendingLink = false, awaitingVoiceApproval = false) }
+            viewModelScope.launch {
+                val wantsVideo = lower.contains("video") || lower.contains("வீடியோ") || lower.contains("ரீல்") || lower.contains("reel")
+                val wantsAudit = lower.contains("view") || lower.contains("வியூ") || lower.contains("ரீச்") ||
+                    lower.contains("reach") || lower.contains("hashtag") || lower.contains("title") ||
+                    lower.contains("டைட்டில்") || lower.contains("ஹேஷ்டேக்") || lower.contains("அனலைஸ்") ||
+                    lower.contains("analyze") || lower.contains("audit")
+
+                if (wantsVideo && !wantsAudit) {
+                    val prompt = linkCtx.title.ifBlank { "cinematic trending viral creator reel realistic 4k" }
+                    startVideoGeneration(prompt, onVideoStarted, onVideoReady, onVideoFailed)
+                    onSpokenReply("ஓகே பாஸ், அந்த லிங்க் டாபிக்ல இப்பவே ரியலிஸ்டிக் வீடியோ ஜெனரேட் பண்றேன்.")
+                    return@launch
+                }
+
+                if ((linkCtx.kind == LinkKind.YOUTUBE || linkCtx.kind == LinkKind.INSTAGRAM) && (wantsAudit || LocalIntentEngine.isApprovalYes(clean))) {
+                    val audit = CreatorGrowthEngine.auditLink(linkCtx)
+                    suggestedVideoPrompt = audit.suggestedVideoPrompt
+                    pendingApproval = PendingVoiceApproval(
+                        question = audit.toTamilSpokenReport(),
+                        confirmedReply = "ஓகே பாஸ், புது ரியலிஸ்டிக் வீடியோ இப்பவே ஜெனரேட் பண்றேன்.",
+                        commands = listOf(VeraCommand.GenerateVideo(audit.suggestedVideoPrompt))
+                    )
+                    _voiceState.update { it.copy(awaitingVoiceApproval = true) }
+                    onApprovalAsked(audit.toTamilSpokenReport())
+                    return@launch
+                }
+
+                // General repo / web link task via live Tamil AI brain
+                val taskPrompt = "User shared link (${linkCtx.kind.name}): ${linkCtx.url}. " +
+                    "Title: ${linkCtx.title}. Description: ${linkCtx.description}. ${linkCtx.extraInfo}. " +
+                    "User asked: $clean. Give a crisp, practical spoken Tamil answer addressing them as பாஸ்."
+                val current = _voiceState.value.snapshot
+                val aiResp = RemoteLlmEngine.respond(
+                    prompt = taskPrompt,
+                    settings = current.settings,
+                    devices = current.devices,
+                    scenes = current.scenes,
+                    reviews = current.reviews,
+                    businessName = current.profile.name,
+                    memorySummary = memoryStore.buildPromptSummary(),
+                    history = history.toList()
+                )
+                recordTurn(clean, aiResp.replyText)
+                onSpokenReply(aiResp.replyText)
+            }
+            return
+        }
+
+        // 1. Voice-only approval check
+        val pending = pendingApproval
+        if (pending != null) {
+            when {
+                LocalIntentEngine.isApprovalYes(clean) -> {
+                    pendingApproval = null
+                    _voiceState.update { it.copy(awaitingVoiceApproval = false) }
+                    viewModelScope.launch {
+                        val spokenExtras = executeCommandsAutomatically(
+                            pending.commands,
+                            onVideoStarted,
+                            onVideoReady,
+                            onVideoFailed
+                        )
+                        val reply = spokenExtras.ifBlank { pending.confirmedReply }
+                        recordTurn(clean, reply)
+                        onSpokenReply(reply)
+                    }
+                    return
+                }
+                LocalIntentEngine.isApprovalNo(clean) -> {
+                    pendingApproval = null
+                    _voiceState.update { it.copy(awaitingVoiceApproval = false) }
+                    val cancelReply = "சரி பாஸ், கேன்சல் பண்ணிட்டேன்."
+                    recordTurn(clean, cancelReply)
+                    onSpokenReply(cancelReply)
+                    return
+                }
+                else -> {
+                    onApprovalAsked(pending.question)
+                    return
+                }
+            }
+        }
+
+        // 2. Normal command / live conversation turn
         val current = _voiceState.value.snapshot
         viewModelScope.launch {
             val response = RemoteLlmEngine.respond(
-                prompt = spokenText,
+                prompt = clean,
                 settings = current.settings,
                 devices = current.devices,
                 scenes = current.scenes,
                 reviews = current.reviews,
-                businessName = current.profile.name
+                businessName = current.profile.name,
+                memorySummary = memoryStore.buildPromptSummary(),
+                history = history.toList()
             )
-            executeCommandsAutomatically(response.commands, onVideoStarted, onVideoReady, onVideoFailed)
-            onSpokenReply(response.replyText)
+
+            // Sensitive action -> ask by voice instead of popping a text dialog!
+            if (response.requiresVoiceApproval && response.commands.isNotEmpty() && response.approvalQuestion.isNotBlank()) {
+                pendingApproval = PendingVoiceApproval(
+                    question = response.approvalQuestion,
+                    confirmedReply = response.replyText,
+                    commands = response.commands
+                )
+                _voiceState.update { it.copy(awaitingVoiceApproval = true) }
+                recordTurn(clean, response.approvalQuestion)
+                onApprovalAsked(response.approvalQuestion)
+                return@launch
+            }
+
+            val dynamicReply = executeCommandsAutomatically(
+                response.commands,
+                onVideoStarted,
+                onVideoReady,
+                onVideoFailed
+            )
+            val finalReply = dynamicReply.ifBlank { response.replyText }
+            recordTurn(clean, finalReply)
+            onSpokenReply(finalReply)
         }
     }
 
-    private fun executeCommandsAutomatically(
+    private fun recordTurn(user: String, assistant: String) {
+        history.add(ConversationTurn("user", user))
+        history.add(ConversationTurn("assistant", assistant))
+        while (history.size > 12) history.removeAt(0)
+    }
+
+    private suspend fun executeCommandsAutomatically(
         commands: List<VeraCommand>,
         onVideoStarted: () -> Unit,
         onVideoReady: () -> Unit,
         onVideoFailed: () -> Unit
-    ) {
+    ): String {
         val settings = _voiceState.value.snapshot.settings
-        commands.forEach { cmd ->
+        val spokenResponses = mutableListOf<String>()
+
+        for (cmd in commands) {
             when (cmd) {
                 is VeraCommand.ToggleDevice -> {
-                    val d = _voiceState.value.snapshot.devices.firstOrNull { it.id == cmd.deviceId } ?: return@forEach
-                    viewModelScope.launch {
-                        activeController(settings.controllerMode).setSwitch(settings, d, cmd.turnOn)
-                    }
+                    val d = _voiceState.value.snapshot.devices.firstOrNull { it.id == cmd.deviceId } ?: continue
+                    viewModelScope.launch { activeController(settings.controllerMode).setSwitch(settings, d, cmd.turnOn) }
                     mutateSnapshot { snap ->
                         snap.copy(devices = snap.devices.map { dev ->
-                            if (dev.id == cmd.deviceId) {
-                                val next = dev.copy(isOn = cmd.turnOn)
-                                next.copy(powerWatts = estimatePowerWatts(next))
-                            } else dev
+                            if (dev.id == cmd.deviceId) dev.copy(isOn = cmd.turnOn).let { it.copy(powerWatts = estimatePowerWatts(it)) } else dev
                         })
                     }
                 }
-
                 is VeraCommand.DimDevice -> {
-                    val d = _voiceState.value.snapshot.devices.firstOrNull { it.id == cmd.deviceId } ?: return@forEach
-                    viewModelScope.launch {
-                        activeController(settings.controllerMode).setDimmer(settings, d, cmd.brightness)
-                    }
+                    val d = _voiceState.value.snapshot.devices.firstOrNull { it.id == cmd.deviceId } ?: continue
+                    viewModelScope.launch { activeController(settings.controllerMode).setDimmer(settings, d, cmd.brightness) }
                     mutateSnapshot { snap ->
                         snap.copy(devices = snap.devices.map { dev ->
-                            if (dev.id == cmd.deviceId) {
-                                val next = dev.copy(isOn = cmd.brightness > 0, brightness = cmd.brightness)
-                                next.copy(powerWatts = estimatePowerWatts(next))
-                            } else dev
+                            if (dev.id == cmd.deviceId) dev.copy(isOn = cmd.brightness > 0, brightness = cmd.brightness).let { it.copy(powerWatts = estimatePowerWatts(it)) } else dev
                         })
                     }
                 }
-
                 is VeraCommand.SetLock -> {
-                    val d = _voiceState.value.snapshot.devices.firstOrNull { it.id == cmd.deviceId } ?: return@forEach
-                    viewModelScope.launch {
-                        activeController(settings.controllerMode).setLock(settings, d, cmd.locked)
-                    }
+                    val d = _voiceState.value.snapshot.devices.firstOrNull { it.id == cmd.deviceId } ?: continue
+                    viewModelScope.launch { activeController(settings.controllerMode).setLock(settings, d, cmd.locked) }
                     mutateSnapshot { snap ->
                         snap.copy(devices = snap.devices.map { dev ->
                             if (dev.id == cmd.deviceId) dev.copy(isLocked = cmd.locked) else dev
                         })
                     }
                 }
-
                 is VeraCommand.SetThermostat -> {
-                    val d = _voiceState.value.snapshot.devices.firstOrNull { it.id == cmd.deviceId } ?: return@forEach
-                    viewModelScope.launch {
-                        activeController(settings.controllerMode).setThermostat(settings, d, cmd.targetTemp, HvacMode.COOL)
-                    }
+                    val d = _voiceState.value.snapshot.devices.firstOrNull { it.id == cmd.deviceId } ?: continue
+                    viewModelScope.launch { activeController(settings.controllerMode).setThermostat(settings, d, cmd.targetTemp, HvacMode.COOL) }
                     mutateSnapshot { snap ->
                         snap.copy(devices = snap.devices.map { dev ->
-                            if (dev.id == cmd.deviceId) {
-                                val next = dev.copy(isOn = true, hvacMode = HvacMode.COOL, targetTemp = cmd.targetTemp)
-                                next.copy(powerWatts = estimatePowerWatts(next))
-                            } else dev
+                            if (dev.id == cmd.deviceId) dev.copy(isOn = true, hvacMode = HvacMode.COOL, targetTemp = cmd.targetTemp).let { it.copy(powerWatts = estimatePowerWatts(it)) } else dev
                         })
                     }
                 }
-
                 is VeraCommand.RunScene -> runScene(cmd.sceneId)
-
-                is VeraCommand.ArmSecurity -> {
-                    mutateSnapshot { snap -> snap.copy(settings = snap.settings.copy(securityArmed = true)) }
-                }
-
+                is VeraCommand.ArmSecurity -> mutateSnapshot { snap -> snap.copy(settings = snap.settings.copy(securityArmed = true)) }
                 is VeraCommand.CreateOfferPost -> {
                     val post = CampaignPost(
                         id = "post_${UUID.randomUUID().toString().take(8)}",
@@ -170,27 +345,66 @@ class VeraViewModel(application: Application) : AndroidViewModel(application) {
                     )
                     mutateSnapshot { snap -> snap.copy(posts = listOf(post) + snap.posts) }
                 }
-
-                is VeraCommand.GenerateVideo -> {
-                    startVideoGeneration(cmd.prompt, onVideoStarted, onVideoReady, onVideoFailed)
-                }
-
+                is VeraCommand.GenerateVideo -> startVideoGeneration(cmd.prompt, onVideoStarted, onVideoReady, onVideoFailed)
                 is VeraCommand.SetFlashlight -> PhoneActionExecutor.setFlashlight(appContext, cmd.enabled)
-
                 is VeraCommand.AdjustVolume -> PhoneActionExecutor.adjustVolume(
                     appContext,
                     if (cmd.increase) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
                 )
-
+                is VeraCommand.SetMute -> PhoneActionExecutor.setMute(appContext, cmd.muted)
+                is VeraCommand.MediaControl -> PhoneActionExecutor.dispatchMediaKey(appContext, cmd.action)
                 is VeraCommand.OpenApp -> PhoneActionExecutor.openAppByName(appContext, cmd.appKey)
-
                 is VeraCommand.SearchYouTube -> PhoneActionExecutor.searchYouTube(appContext, cmd.query)
-
                 is VeraCommand.SearchWeb -> PhoneActionExecutor.searchWeb(appContext, cmd.query)
-
                 is VeraCommand.SetAlarm -> PhoneActionExecutor.setAlarm(appContext, cmd.hour, cmd.minute)
+                is VeraCommand.SetTimer -> PhoneActionExecutor.setTimer(appContext, cmd.seconds)
+                is VeraCommand.DialNumber -> PhoneActionExecutor.openDialer(appContext, cmd.number)
+                is VeraCommand.SendWhatsApp -> PhoneActionExecutor.openWhatsAppMessage(appContext, cmd.text)
+                is VeraCommand.NavAction -> {
+                    val ok = PhoneActionExecutor.performAccessibilityNav(cmd.key)
+                    if (!ok) {
+                        spokenResponses.add("Boss, enable Vera Accessibility in settings so I can control screen navigation.")
+                    }
+                }
+                is VeraCommand.ScrollAction -> {
+                    val ok = PhoneActionExecutor.performAccessibilityScroll(cmd.direction)
+                    if (!ok) {
+                        spokenResponses.add("Enable Vera Accessibility in settings so I can scroll for you, boss.")
+                    }
+                }
+                is VeraCommand.TapText -> {
+                    val ok = PhoneActionExecutor.tapScreenLabel(cmd.label)
+                    if (!ok) spokenResponses.add("Couldn't tap ${cmd.label} right now, boss.")
+                }
+                VeraCommand.ReadScreen -> spokenResponses.add(PhoneActionExecutor.readScreenText())
+                VeraCommand.QueryBattery -> spokenResponses.add(PhoneActionExecutor.getBatteryReport(appContext))
+                VeraCommand.QueryTime -> spokenResponses.add(PhoneActionExecutor.getCurrentTimeReport())
+                VeraCommand.QueryDate -> spokenResponses.add(PhoneActionExecutor.getCurrentDateReport())
+                is VeraCommand.RememberNote -> memoryStore.addNote(cmd.text)
+                is VeraCommand.ForgetNote -> {
+                    val count = memoryStore.forgetMatching(cmd.query)
+                    spokenResponses.add(if (count > 0) "Done, boss. Removed $count memory note." else "Nothing matched that in memory, boss.")
+                }
+                VeraCommand.ListMemories -> {
+                    val notes = memoryStore.listNotes()
+                    spokenResponses.add(
+                        if (notes.isEmpty()) "Your memory vault is empty, boss."
+                        else "Here's what I remember, boss: ${notes.take(4).joinToString(". ") { it.text }}"
+                    )
+                }
+                is VeraCommand.AnalyzeStock -> {
+                    val signal = MarketSignalEngine.analyze(cmd.symbol)
+                    spokenResponses.add(
+                        signal?.toSpokenSummary()
+                            ?: "பாஸ், ${cmd.symbol} லைவ் டேட்டா இப்போ எடுக்க முடியல."
+                    )
+                }
+                is VeraCommand.AnalyzeCreatorViews -> {
+                    spokenResponses.add(CreatorGrowthEngine.generalTamilAdvice(cmd.platform))
+                }
             }
         }
+        return spokenResponses.joinToString(" ")
     }
 
     private fun runScene(sceneId: String) {
@@ -255,6 +469,10 @@ class VeraViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    fun openAccessibilitySettings() {
+        PhoneActionExecutor.openAppByName(appContext, "accessibility")
     }
 
     fun openVideoOverlay() {

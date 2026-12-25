@@ -24,9 +24,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Movie
@@ -59,10 +61,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.vera.open.accessibility.VeraAccessibilityService
 import com.vera.open.data.model.AiProvider
 import com.vera.open.data.model.AppSettings
 import com.vera.open.data.model.ControllerMode
@@ -79,22 +83,30 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Pure, text-free, full-screen Jarvis Voice Orb interface.
- * Zero words, zero cards, zero bottom nav bars on the main screen.
- * Automatically verifies the owner's voice, executes commands hands-free,
- * speaks fluent replies with tactile haptic resonance, and plays generated videos full-screen.
+ * Pure text-free Tony Stark JARVIS voice interface (Tamil-first).
+ * - Zero words/cards/tabs on the main canvas.
+ * - Speaks back naturally in Tamil with fluent voice + synchronized haptic pulses.
+ * - Accepts shared/pasted links (YouTube, Instagram, GitHub, Web), asks by voice what to do,
+ *   and executes automatically (views audit, summary, or free realistic video generation).
+ * - Strictly ignores non-owner voices when Voiceprint Lock is enrolled.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun JarvisOrbScreen(
     uiState: VeraVoiceUiState,
+    sharedLinkText: String?,
+    onConsumeSharedLink: () -> Unit,
+    takeDailyGreeting: () -> String?,
+    onHandleLink: (String, (String) -> Unit) -> Unit,
     onProcessCommand: (
         text: String,
         onSpokenReply: (String) -> Unit,
+        onApprovalAsked: (String) -> Unit,
         onVideoStarted: () -> Unit,
         onVideoReady: () -> Unit,
         onVideoFailed: () -> Unit
     ) -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
     onOpenVideo: () -> Unit,
     onCloseVideo: () -> Unit,
     onSaveVideo: () -> Boolean,
@@ -102,6 +114,7 @@ fun JarvisOrbScreen(
     onSelectAiProvider: (AiProvider) -> Unit
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val settings = uiState.snapshot.settings
 
@@ -114,6 +127,7 @@ fun JarvisOrbScreen(
     var calibrationProgress by remember { mutableFloatStateOf(0f) }
     var isOwnerEnrolled by remember { mutableStateOf(verifier.isEnrolled) }
     var showSettingsSheet by remember { mutableStateOf(false) }
+    var hasGreeted by remember { mutableStateOf(false) }
     var hasMicPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
@@ -127,16 +141,19 @@ fun JarvisOrbScreen(
 
     lateinit var startHandsFreeCycle: () -> Unit
 
-    fun speakWithHaptics(reply: String) {
-        orbState = OrbState.SPEAKING
+    fun speakWithHaptics(reply: String, afterApprovalAsk: Boolean = false) {
+        orbState = if (afterApprovalAsk) OrbState.AWAITING_APPROVAL else OrbState.SPEAKING
         voiceHelper.speakFluent(
             text = reply,
             languageTag = settings.voiceLanguageTag,
             pitch = settings.ttsPitch,
             rate = settings.ttsRate,
             onStart = {
-                orbState = OrbState.SPEAKING
-                if (settings.hapticsEnabled) haptics.pulseSpeakingSyllable(0.75f)
+                orbState = if (afterApprovalAsk) OrbState.AWAITING_APPROVAL else OrbState.SPEAKING
+                if (settings.hapticsEnabled) {
+                    if (afterApprovalAsk) haptics.pulseApprovalNeeded()
+                    else haptics.pulseSpeakingSyllable(0.8f)
+                }
             },
             onPulse = { intensity ->
                 audioLevel = intensity
@@ -147,11 +164,12 @@ fun JarvisOrbScreen(
                 if (uiState.isGeneratingVideo) {
                     orbState = OrbState.GENERATING_VIDEO
                 } else {
-                    orbState = OrbState.IDLE
-                    if (settings.autoListenLoop && !showSettingsSheet && !uiState.showVideoOverlay && hasMicPermission) {
+                    orbState = if (afterApprovalAsk || uiState.awaitingVoiceApproval) OrbState.AWAITING_APPROVAL else OrbState.IDLE
+                    // Immediately re-listen after asking approval or in auto-listen loop!
+                    if ((afterApprovalAsk || settings.autoListenLoop) && !showSettingsSheet && !uiState.showVideoOverlay && hasMicPermission) {
                         scope.launch {
-                            delay(420L)
-                            if (orbState == OrbState.IDLE && !showSettingsSheet && !uiState.showVideoOverlay) {
+                            delay(if (afterApprovalAsk) 260L else 420L)
+                            if (!showSettingsSheet && !uiState.showVideoOverlay) {
                                 startHandsFreeCycle()
                             }
                         }
@@ -162,7 +180,7 @@ fun JarvisOrbScreen(
     }
 
     fun startSpeechRecognition() {
-        orbState = OrbState.LISTENING
+        orbState = if (uiState.awaitingVoiceApproval) OrbState.AWAITING_APPROVAL else OrbState.LISTENING
         voiceHelper.startListening(
             languageTag = settings.voiceLanguageTag,
             onRmsLevel = { audioLevel = it },
@@ -174,7 +192,8 @@ fun JarvisOrbScreen(
 
                 onProcessCommand(
                     recognized,
-                    { reply -> speakWithHaptics(reply) },
+                    { reply -> speakWithHaptics(reply, afterApprovalAsk = false) },
+                    { question -> speakWithHaptics(question, afterApprovalAsk = true) },
                     { orbState = OrbState.GENERATING_VIDEO },
                     {
                         if (settings.hapticsEnabled) haptics.pulseVideoReady()
@@ -183,18 +202,18 @@ fun JarvisOrbScreen(
                     },
                     {
                         if (settings.hapticsEnabled) haptics.pulseRejected()
-                        speakWithHaptics("Video generation could not complete right now.")
+                        speakWithHaptics("Video engine couldn't finish that one, boss.")
                     }
                 )
             },
             onError = { errCode ->
                 audioLevel = 0f
                 if (errCode == SpeechRecognizer.ERROR_NO_MATCH || errCode == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                    orbState = OrbState.IDLE
+                    orbState = if (uiState.awaitingVoiceApproval) OrbState.AWAITING_APPROVAL else OrbState.IDLE
                     if (settings.autoListenLoop && !showSettingsSheet && !uiState.showVideoOverlay && hasMicPermission) {
                         scope.launch {
                             delay(550L)
-                            if (orbState == OrbState.IDLE && !showSettingsSheet && !uiState.showVideoOverlay) {
+                            if (!showSettingsSheet && !uiState.showVideoOverlay) {
                                 startHandsFreeCycle()
                             }
                         }
@@ -214,8 +233,8 @@ fun JarvisOrbScreen(
                 if (settings.chimesEnabled) JarvisChimes.playWake()
                 if (settings.hapticsEnabled) haptics.pulseWake()
 
-                // Optional owner-only acoustic voiceprint verification gate before accepting command
-                if (settings.ownerVoiceOnly && verifier.isEnrolled) {
+                // Owner-only acoustic voiceprint verification gate (skips during rapid yes/no approval reply)
+                if (settings.ownerVoiceOnly && verifier.isEnrolled && !uiState.awaitingVoiceApproval) {
                     orbState = OrbState.LISTENING
                     val (matched, _) = verifier.captureAndVerify(
                         durationMs = 950L,
@@ -223,11 +242,11 @@ fun JarvisOrbScreen(
                         onLevel = { lvl -> audioLevel = lvl }
                     )
                     if (!matched) {
+                        // STRICT owner-only mode: zero spoken reply, zero chime — completely ignores other voices!
                         audioLevel = 0f
                         orbState = OrbState.REJECTED
                         if (settings.hapticsEnabled) haptics.pulseRejected()
-                        if (settings.chimesEnabled) JarvisChimes.playReject()
-                        delay(700L)
+                        delay(550L)
                         orbState = OrbState.IDLE
                         if (settings.autoListenLoop && !showSettingsSheet && !uiState.showVideoOverlay) {
                             delay(350L)
@@ -250,7 +269,6 @@ fun JarvisOrbScreen(
         if (settings.hapticsEnabled) haptics.pulseWake()
 
         scope.launch {
-            // Animate subtle progress arc while capturing 3.2s owner voiceprint
             val progJob = launch {
                 var p = 0.08f
                 while (p < 0.96f) {
@@ -270,7 +288,7 @@ fun JarvisOrbScreen(
             if (ok) {
                 if (settings.hapticsEnabled) haptics.pulseActionComplete()
                 if (settings.chimesEnabled) JarvisChimes.playComplete()
-                speakWithHaptics("Voiceprint locked. I will only respond to your voice.")
+                speakWithHaptics("பாஸ், உங்க வாய்ஸ் லாக் ஆயிடுச்சு. இனி உங்க வாய்ஸுக்கு மட்டும்தான் பதில் சொல்லுவேன்.")
             } else {
                 orbState = OrbState.REJECTED
                 if (settings.hapticsEnabled) haptics.pulseRejected()
@@ -285,28 +303,53 @@ fun JarvisOrbScreen(
         if (granted) startHandsFreeCycle()
     }
 
-    // Gentle continuous rhythmic pulse while speaking so the orb stays fluent even on devices without onRangeStart
-    LaunchedEffect(orbState) {
-        if (orbState == OrbState.SPEAKING) {
-            var tick = 0
-            while (orbState == OrbState.SPEAKING) {
-                tick++
-                val wave = 0.45f + ((tick % 5) * 0.11f)
-                audioLevel = wave
-                if (settings.hapticsEnabled && tick % 2 == 0) {
-                    haptics.pulseSpeakingSyllable(wave)
-                }
-                delay(150L)
+    // Handle any link shared from YouTube, Instagram, GitHub, Chrome, etc.
+    LaunchedEffect(sharedLinkText) {
+        val incoming = sharedLinkText
+        if (!incoming.isNullOrBlank()) {
+            onConsumeSharedLink()
+            voiceHelper.stopListening()
+            orbState = OrbState.THINKING
+            onHandleLink(incoming) { question ->
+                speakWithHaptics(question, afterApprovalAsk = true)
             }
         }
     }
 
-    // Auto-start hands-free listening immediately when app opens
+    // Smooth speaking vibration cadence even if TTS engine omits onRangeStart
+    LaunchedEffect(orbState) {
+        if (orbState == OrbState.SPEAKING || orbState == OrbState.AWAITING_APPROVAL) {
+            var tick = 0
+            while (orbState == OrbState.SPEAKING || orbState == OrbState.AWAITING_APPROVAL) {
+                tick++
+                val wave = 0.42f + ((tick % 5) * 0.12f)
+                audioLevel = wave
+                if (settings.hapticsEnabled && tick % 2 == 0) {
+                    haptics.pulseSpeakingSyllable(wave)
+                }
+                delay(145L)
+            }
+        }
+    }
+
+    // Daily Tony Stark greeting + prompt to enroll voice if not locked yet + auto-listen loop
     LaunchedEffect(hasMicPermission) {
         if (!hasMicPermission) {
             micLauncher.launch(Manifest.permission.RECORD_AUDIO)
         } else {
-            delay(450L)
+            delay(500L)
+            if (!hasGreeted) {
+                hasGreeted = true
+                if (!verifier.isEnrolled) {
+                    speakWithHaptics("பாஸ், மேல இருக்கிற லாக் ஐகான் தட்டி மூணு வினாடி உங்க வாய்ஸ் பதிவு பண்ணுங்க. அப்போதான் உங்க வாய்ஸுக்கு மட்டும் பதில் சொல்லுவேன்.")
+                    return@LaunchedEffect
+                }
+                val greeting = takeDailyGreeting()
+                if (greeting != null) {
+                    speakWithHaptics(greeting)
+                    return@LaunchedEffect
+                }
+            }
             if (orbState == OrbState.IDLE && settings.autoListenLoop && !uiState.showVideoOverlay) {
                 startHandsFreeCycle()
             }
@@ -318,11 +361,11 @@ fun JarvisOrbScreen(
             .fillMaxSize()
             .background(
                 Brush.radialGradient(
-                    colors = listOf(Color(0xFF06161C), Color(0xFF02070B), Color(0xFF010305))
+                    colors = listOf(Color(0xFF071A24), Color(0xFF02070D), Color(0xFF010204))
                 )
             )
     ) {
-        // CENTER: Pure holographic Jarvis Voice Orb — ZERO TEXT!
+        // CENTER: Pure holographic Tony Stark Arc-Reactor Voice Orb — ZERO TEXT!
         JarvisOrb(
             state = if (uiState.isGeneratingVideo && orbState != OrbState.SPEAKING) OrbState.GENERATING_VIDEO else orbState,
             audioLevel = audioLevel,
@@ -352,7 +395,7 @@ fun JarvisOrbScreen(
             modifier = Modifier.align(Alignment.Center)
         )
 
-        // Subtle icon-only voiceprint shield indicator (top-left, ZERO text)
+        // Top-left icon-only Voiceprint shield
         IconButton(
             onClick = {
                 if (!hasMicPermission) micLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -364,19 +407,47 @@ fun JarvisOrbScreen(
                 .size(42.dp)
                 .clip(CircleShape)
                 .background(
-                    if (isOwnerEnrolled) Color(0xFF00DFC2).copy(alpha = 0.14f)
-                    else Color(0xFFF6B93B).copy(alpha = 0.16f)
+                    if (isOwnerEnrolled) Color(0xFF19D3F3).copy(alpha = 0.16f)
+                    else Color(0xFFFFB733).copy(alpha = 0.18f)
                 )
         ) {
             Icon(
                 imageVector = if (isOwnerEnrolled) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
                 contentDescription = null,
-                tint = if (isOwnerEnrolled) Color(0xFF00DFC2) else Color(0xFFF6B93B),
+                tint = if (isOwnerEnrolled) Color(0xFF19D3F3) else Color(0xFFFFB733),
                 modifier = Modifier.size(19.dp)
             )
         }
 
-        // Subtle icon-only settings button (top-right, ZERO text)
+        // Top-center icon-only Link-Paste trigger (reads clipboard & asks by voice in Tamil!)
+        IconButton(
+            onClick = {
+                val clipText = clipboard.getText()?.text.orEmpty()
+                voiceHelper.stopListening()
+                orbState = OrbState.THINKING
+                onHandleLink(clipText) { question ->
+                    speakWithHaptics(question, afterApprovalAsk = true)
+                }
+            },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 44.dp)
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(
+                    if (uiState.hasPendingLink) Color(0xFFFFB733).copy(alpha = 0.28f)
+                    else Color.White.copy(alpha = 0.06f)
+                )
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Link,
+                contentDescription = null,
+                tint = if (uiState.hasPendingLink) Color(0xFFFFB733) else Color.White.copy(alpha = 0.65f),
+                modifier = Modifier.size(20.dp)
+            )
+        }
+
+        // Top-right icon-only hidden Settings trigger
         IconButton(
             onClick = {
                 voiceHelper.stopListening()
@@ -397,7 +468,7 @@ fun JarvisOrbScreen(
             )
         }
 
-        // Subtle icon-only replay video button (bottom-center, appears ONLY when a video exists, ZERO text)
+        // Bottom-center icon-only video replay button (only visible when a video exists)
         if (uiState.activeVideo != null && !uiState.showVideoOverlay) {
             IconButton(
                 onClick = onOpenVideo,
@@ -417,7 +488,7 @@ fun JarvisOrbScreen(
             }
         }
 
-        // Full-screen zero-text generated video player overlay
+        // Full-screen zero-text video overlay
         AnimatedVisibility(
             visible = uiState.showVideoOverlay && uiState.activeVideo != null,
             enter = fadeIn(),
@@ -438,7 +509,7 @@ fun JarvisOrbScreen(
             }
         }
 
-        // Hidden Settings bottom sheet (opened only when user taps ⚙️)
+        // Hidden Settings bottom sheet (opened only when tapping ⚙️)
         if (showSettingsSheet) {
             val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
             ModalBottomSheet(
@@ -480,6 +551,19 @@ fun JarvisOrbScreen(
                         }
                     }
 
+                    // Accessibility Service quick toggle (enables hands-free navigation/scrolling/screen read)
+                    OutlinedButton(
+                        onClick = onOpenAccessibilitySettings,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.AccessibilityNew, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.size(6.dp))
+                        Text(
+                            if (VeraAccessibilityService.isEnabled) "Accessibility Active (Manage)"
+                            else "Enable Accessibility Control"
+                        )
+                    }
+
                     SettingSwitchRow("Owner voice only", settings.ownerVoiceOnly) {
                         onUpdateSettings { s -> s.copy(ownerVoiceOnly = it) }
                     }
@@ -500,7 +584,6 @@ fun JarvisOrbScreen(
                         onUpdateSettings { s -> s.copy(chimesEnabled = it) }
                     }
 
-                    // Language
                     Text("Language", style = MaterialTheme.typography.labelLarge, color = Color.White)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
@@ -515,7 +598,6 @@ fun JarvisOrbScreen(
                         )
                     }
 
-                    // Voice pitch/fluency
                     Text("Voice pitch (${"%.2f".format(settings.ttsPitch)})", style = MaterialTheme.typography.labelMedium, color = Color(0xFF9FB4BC))
                     Slider(
                         value = settings.ttsPitch,
@@ -523,7 +605,6 @@ fun JarvisOrbScreen(
                         valueRange = 0.7f..1.15f
                     )
 
-                    // Free Realistic AI Video Engine
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(Icons.Rounded.Movie, null, tint = Color(0xFFA855F7), modifier = Modifier.size(18.dp))
                         Text("Free Video Engine", style = MaterialTheme.typography.labelLarge, color = Color.White)
@@ -558,10 +639,9 @@ fun JarvisOrbScreen(
                         )
                     }
 
-                    // AI Brain Provider
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Rounded.AutoAwesome, null, tint = Color(0xFF4CDAC0), modifier = Modifier.size(18.dp))
-                        Text("AI Engine", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                        Icon(Icons.Rounded.AutoAwesome, null, tint = Color(0xFF19D3F3), modifier = Modifier.size(18.dp))
+                        Text("AI Brain (Free live AI default)", style = MaterialTheme.typography.labelLarge, color = Color.White)
                     }
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -579,15 +659,14 @@ fun JarvisOrbScreen(
                         OutlinedTextField(
                             value = settings.aiApiKey,
                             onValueChange = { v -> onUpdateSettings { s -> s.copy(aiApiKey = v) } },
-                            label = { Text("API Key") },
+                            label = { Text("API Key (optional)") },
                             visualTransformation = PasswordVisualTransformation(),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
 
-                    // Smart Home Controller
-                    Text("Controller", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                    Text("Smart Home Controller", style = MaterialTheme.typography.labelLarge, color = Color.White)
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)

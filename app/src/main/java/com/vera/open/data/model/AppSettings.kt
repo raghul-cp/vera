@@ -11,7 +11,7 @@ enum class ControllerMode(val displayName: String, val subtitle: String) {
 
 @Serializable
 enum class AiProvider(val displayName: String, val defaultModel: String, val defaultBaseUrl: String) {
-    OFFLINE_LOCAL("Vera Local AI", "intent-engine-v3", ""),
+    OFFLINE_LOCAL("Vera Local AI", "intent-engine-v4", ""),
     OPENAI("OpenAI", "gpt-4o-mini", "https://api.openai.com/v1"),
     ANTHROPIC("Anthropic Claude", "claude-3-5-sonnet-20241022", "https://api.anthropic.com/v1"),
     GEMINI("Google Gemini", "gemini-2.0-flash", "https://generativelanguage.googleapis.com/v1beta"),
@@ -41,13 +41,14 @@ data class AppSettings(
     val aiBaseUrl: String = "",
     val aiModel: String = AiProvider.OFFLINE_LOCAL.defaultModel,
     val aiApiKey: String = "",
-    val voiceLanguageTag: String = "en-IN",
+    val voiceLanguageTag: String = "ta-IN",
+    val strictTamilReplies: Boolean = true,
     val ttsEnabled: Boolean = true,
     val ttsPitch: Float = 0.88f,
-    val ttsRate: Float = 1.03f,
+    val ttsRate: Float = 1.02f,
     val autoListenLoop: Boolean = true,
     val ownerVoiceOnly: Boolean = true,
-    val voiceMatchThreshold: Float = 0.82f,
+    val voiceMatchThreshold: Float = 0.84f,
     val hapticsEnabled: Boolean = true,
     val chimesEnabled: Boolean = true,
     val videoProviderMode: VideoProviderMode = VideoProviderMode.FREE_CINEMATIC_FRAMES,

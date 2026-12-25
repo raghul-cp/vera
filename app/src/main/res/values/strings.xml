@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">Vera</string>
-    <string name="app_tagline">Open Smart Home &amp; AI Business Hub</string>
+    <string name="app_tagline">Open Voice Jarvis Assistant</string>
+    <string name="accessibility_desc">Lets Vera navigate screens, scroll, read aloud, take screenshots, and tap items hands-free when you ask by voice.</string>
 </resources>
