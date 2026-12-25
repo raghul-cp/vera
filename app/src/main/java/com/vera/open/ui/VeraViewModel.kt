@@ -1,7 +1,9 @@
 package com.vera.open.ui
 
 import android.app.Application
+import android.content.Intent
 import android.media.AudioManager
+import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.vera.open.actions.PhoneActionExecutor
@@ -9,6 +11,8 @@ import com.vera.open.data.ai.ConversationTurn
 import com.vera.open.data.ai.LocalIntentEngine
 import com.vera.open.data.ai.RemoteLlmEngine
 import com.vera.open.data.ai.VeraCommand
+import com.vera.open.data.business.GeneratedPoster
+import com.vera.open.data.business.PosterGenerator
 import com.vera.open.data.controller.HomeAssistantController
 import com.vera.open.data.controller.SimulatedController
 import com.vera.open.data.controller.SmartHomeController
@@ -24,20 +28,26 @@ import com.vera.open.data.model.AiProvider
 import com.vera.open.data.model.AppSettings
 import com.vera.open.data.model.CampaignPost
 import com.vera.open.data.model.ControllerMode
+import com.vera.open.data.model.CustomerReview
 import com.vera.open.data.model.DeviceType
 import com.vera.open.data.model.HvacMode
 import com.vera.open.data.model.PostStatus
+import com.vera.open.data.model.ReviewStatus
 import com.vera.open.data.model.VeraSnapshot
 import com.vera.open.data.model.VideoProviderMode
+import com.vera.open.data.trading.MarketSignal
 import com.vera.open.data.trading.MarketSignalEngine
 import com.vera.open.data.video.FreeVideoEngine
 import com.vera.open.data.video.GeneratedVideoResult
 import com.vera.open.data.video.VideoMode
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -57,7 +67,11 @@ data class VeraVoiceUiState(
     val activeVideo: GeneratedVideoResult? = null,
     val showVideoOverlay: Boolean = false,
     val awaitingVoiceApproval: Boolean = false,
-    val hasPendingLink: Boolean = false
+    val hasPendingLink: Boolean = false,
+    val marketSignals: List<MarketSignal> = emptyList(),
+    val isScanningMarkets: Boolean = false,
+    val latestPoster: GeneratedPoster? = null,
+    val isGeneratingPoster: Boolean = false
 )
 
 class VeraViewModel(application: Application) : AndroidViewModel(application) {
@@ -167,8 +181,8 @@ class VeraViewModel(application: Application) : AndroidViewModel(application) {
 
                 if (wantsVideo && !wantsAudit) {
                     val prompt = linkCtx.title.ifBlank { "cinematic trending viral creator reel realistic 4k" }
-                    startVideoGeneration(prompt, onVideoStarted, onVideoReady, onVideoFailed)
-                    onSpokenReply("ஓகே பாஸ், அந்த லிங்க் டாபிக்ல இப்பவே ரியலிஸ்டிக் வீடியோ ஜெனரேட் பண்றேன்.")
+                    startVideoGeneration(prompt = prompt, durationMinutes = 1, onStarted = onVideoStarted, onReady = onVideoReady, onFailed = onVideoFailed)
+                    onSpokenReply("ஓகே பாஸ், அந்த லிங்க் டாபிக்ல இப்பவே ரியல் MP4 வீடியோ உருவாக்குறேன்.")
                     return@launch
                 }
 
@@ -345,7 +359,13 @@ class VeraViewModel(application: Application) : AndroidViewModel(application) {
                     )
                     mutateSnapshot { snap -> snap.copy(posts = listOf(post) + snap.posts) }
                 }
-                is VeraCommand.GenerateVideo -> startVideoGeneration(cmd.prompt, onVideoStarted, onVideoReady, onVideoFailed)
+                is VeraCommand.GenerateVideo -> startVideoGeneration(
+                    prompt = cmd.prompt,
+                    durationMinutes = cmd.durationMinutes,
+                    onStarted = onVideoStarted,
+                    onReady = onVideoReady,
+                    onFailed = onVideoFailed
+                )
                 is VeraCommand.SetFlashlight -> PhoneActionExecutor.setFlashlight(appContext, cmd.enabled)
                 is VeraCommand.AdjustVolume -> PhoneActionExecutor.adjustVolume(
                     appContext,
@@ -402,9 +422,67 @@ class VeraViewModel(application: Application) : AndroidViewModel(application) {
                 is VeraCommand.AnalyzeCreatorViews -> {
                     spokenResponses.add(CreatorGrowthEngine.generalTamilAdvice(cmd.platform))
                 }
+                is VeraCommand.GeneratePoster -> {
+                    generateBusinessPoster(cmd.title, cmd.badge, "")
+                }
             }
         }
         return spokenResponses.joinToString(" ")
+    }
+
+    fun scanTopMarkets() {
+        val watchlist = listOf("NIFTYBEES.NS", "GOLDBEES.NS", "RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "SPY", "QQQ", "NVDA")
+        _voiceState.update { it.copy(isScanningMarkets = true) }
+        viewModelScope.launch {
+            val results = watchlist.map { sym ->
+                async { MarketSignalEngine.analyze(sym) }
+            }.awaitAll().filterNotNull()
+            _voiceState.update { it.copy(marketSignals = results, isScanningMarkets = false) }
+        }
+    }
+
+    fun generateBusinessPoster(title: String, badge: String, caption: String) {
+        val profile = _voiceState.value.snapshot.profile
+        _voiceState.update { it.copy(isGeneratingPoster = true) }
+        viewModelScope.launch {
+            val poster = PosterGenerator.generate(
+                context = appContext,
+                businessName = profile.name,
+                title = title,
+                offerBadge = badge,
+                caption = caption,
+                contactPhone = profile.phone
+            )
+            _voiceState.update { it.copy(latestPoster = poster, isGeneratingPoster = false) }
+        }
+    }
+
+    fun sharePoster(poster: GeneratedPoster) {
+        runCatching {
+            val file = File(poster.localPath)
+            val uri = FileProvider.getUriForFile(appContext, "${appContext.packageName}.fileprovider", file)
+            val share = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_TEXT, "${poster.title} (${poster.offerBadge}) — ${poster.caption}")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val chooser = Intent.createChooser(share, "Share Poster").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            appContext.startActivity(chooser)
+        }
+    }
+
+    fun approveAndSendReview(review: CustomerReview) {
+        mutateSnapshot { snap ->
+            snap.copy(
+                reviews = snap.reviews.map { r ->
+                    if (r.id == review.id) r.copy(status = ReviewStatus.POSTED, postedReply = r.aiDraftReply) else r
+                }
+            )
+        }
+        PhoneActionExecutor.openWhatsAppMessage(appContext, review.aiDraftReply)
     }
 
     private fun runScene(sceneId: String) {
@@ -429,6 +507,7 @@ class VeraViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startVideoGeneration(
         prompt: String,
+        durationMinutes: Int = 1,
         onStarted: () -> Unit = {},
         onReady: () -> Unit = {},
         onFailed: () -> Unit = {}
@@ -439,7 +518,8 @@ class VeraViewModel(application: Application) : AndroidViewModel(application) {
             VideoProviderMode.HF_SPACE_GRADIO -> VideoMode.HF_SPACE_GRADIO
             VideoProviderMode.LOCAL_VIDEO_API -> VideoMode.LOCAL_VIDEO_API
         }
-        _voiceState.update { it.copy(isGeneratingVideo = true, videoProgress = 0.08f) }
+        val useTamil = s.strictTamilReplies || s.voiceLanguageTag == "ta-IN"
+        _voiceState.update { it.copy(isGeneratingVideo = true, videoProgress = 0.05f) }
         onStarted()
 
         viewModelScope.launch {
@@ -447,8 +527,13 @@ class VeraViewModel(application: Application) : AndroidViewModel(application) {
                 context = appContext,
                 prompt = prompt,
                 mode = mode,
+                durationMinutes = durationMinutes,
+                isTamil = useTamil,
                 customEndpoint = s.videoEndpoint,
                 bearerToken = s.videoToken,
+                aiBaseUrl = if (s.aiApiKey.isNotBlank()) s.aiBaseUrl else "",
+                aiModel = if (s.aiApiKey.isNotBlank()) s.aiModel else "",
+                aiApiKey = s.aiApiKey,
                 onProgress = { prog -> _voiceState.update { it.copy(videoProgress = prog) } }
             )
             when (result) {

@@ -34,6 +34,8 @@ import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -67,14 +69,18 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.vera.open.accessibility.VeraAccessibilityService
+import com.vera.open.data.business.GeneratedPoster
 import com.vera.open.data.model.AiProvider
 import com.vera.open.data.model.AppSettings
 import com.vera.open.data.model.ControllerMode
+import com.vera.open.data.model.CustomerReview
 import com.vera.open.data.model.VideoProviderMode
 import com.vera.open.ui.VeraVoiceUiState
+import com.vera.open.ui.components.BusinessAutoPanel
 import com.vera.open.ui.components.CinematicVideoPlayer
 import com.vera.open.ui.components.JarvisOrb
 import com.vera.open.ui.components.OrbState
+import com.vera.open.ui.components.StockAnalyzerPanel
 import com.vera.open.voice.JarvisChimes
 import com.vera.open.voice.JarvisHaptics
 import com.vera.open.voice.VeraVoiceHelper
@@ -85,10 +91,7 @@ import kotlinx.coroutines.launch
 /**
  * Pure text-free Tony Stark JARVIS voice interface (Tamil-first).
  * - Zero words/cards/tabs on the main canvas.
- * - Speaks back naturally in Tamil with fluent voice + synchronized haptic pulses.
- * - Accepts shared/pasted links (YouTube, Instagram, GitHub, Web), asks by voice what to do,
- *   and executes automatically (views audit, summary, or free realistic video generation).
- * - Strictly ignores non-owner voices when Voiceprint Lock is enrolled.
+ * - Tiny edge icon drawers open Stock & ETF Growth Analyzer (right) and Business Auto Studio (left).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -110,6 +113,10 @@ fun JarvisOrbScreen(
     onOpenVideo: () -> Unit,
     onCloseVideo: () -> Unit,
     onSaveVideo: () -> Boolean,
+    onScanMarkets: () -> Unit,
+    onGeneratePoster: (String, String, String) -> Unit,
+    onSharePoster: (GeneratedPoster) -> Unit,
+    onApproveAndSendReview: (CustomerReview) -> Unit,
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
     onSelectAiProvider: (AiProvider) -> Unit
 ) {
@@ -127,6 +134,8 @@ fun JarvisOrbScreen(
     var calibrationProgress by remember { mutableFloatStateOf(0f) }
     var isOwnerEnrolled by remember { mutableStateOf(verifier.isEnrolled) }
     var showSettingsSheet by remember { mutableStateOf(false) }
+    var showStockSheet by remember { mutableStateOf(false) }
+    var showBusinessSheet by remember { mutableStateOf(false) }
     var hasGreeted by remember { mutableStateOf(false) }
     var hasMicPermission by remember {
         mutableStateOf(
@@ -468,6 +477,49 @@ fun JarvisOrbScreen(
             )
         }
 
+        // Left-center edge icon-only Business Auto Studio trigger (Posters + Approvals)
+        IconButton(
+            onClick = {
+                voiceHelper.stopListening()
+                showBusinessSheet = true
+            },
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 10.dp)
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(Color(0xFFFFB733).copy(alpha = 0.14f))
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Storefront,
+                contentDescription = null,
+                tint = Color(0xFFFFB733).copy(alpha = 0.85f),
+                modifier = Modifier.size(20.dp)
+            )
+        }
+
+        // Right-center edge icon-only Stock & ETF Growth Analyzer trigger
+        IconButton(
+            onClick = {
+                voiceHelper.stopListening()
+                showStockSheet = true
+                if (uiState.marketSignals.isEmpty()) onScanMarkets()
+            },
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 10.dp)
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF19D3F3).copy(alpha = 0.14f))
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.TrendingUp,
+                contentDescription = null,
+                tint = Color(0xFF19D3F3).copy(alpha = 0.88f),
+                modifier = Modifier.size(20.dp)
+            )
+        }
+
         // Bottom-center icon-only video replay button (only visible when a video exists)
         if (uiState.activeVideo != null && !uiState.showVideoOverlay) {
             IconButton(
@@ -505,6 +557,44 @@ fun JarvisOrbScreen(
                         }
                     },
                     onClose = onCloseVideo
+                )
+            }
+        }
+
+        // Side Stock & ETF Growth Analyzer Sheet
+        if (showStockSheet) {
+            ModalBottomSheet(
+                onDismissRequest = { showStockSheet = false },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                containerColor = Color(0xFF0A1419)
+            ) {
+                StockAnalyzerPanel(
+                    signals = uiState.marketSignals,
+                    isLoading = uiState.isScanningMarkets,
+                    onRefresh = onScanMarkets,
+                    onSpeakSummary = { text ->
+                        showStockSheet = false
+                        speakWithHaptics(text)
+                    }
+                )
+            }
+        }
+
+        // Side Business Auto Studio Sheet (Posters + Approvals)
+        if (showBusinessSheet) {
+            ModalBottomSheet(
+                onDismissRequest = { showBusinessSheet = false },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                containerColor = Color(0xFF0A1419)
+            ) {
+                BusinessAutoPanel(
+                    businessName = uiState.snapshot.profile.name,
+                    reviews = uiState.snapshot.reviews,
+                    latestPoster = uiState.latestPoster,
+                    isGeneratingPoster = uiState.isGeneratingPoster,
+                    onGeneratePoster = onGeneratePoster,
+                    onSharePoster = onSharePoster,
+                    onApproveAndSendReview = onApproveAndSendReview
                 )
             }
         }

@@ -14,7 +14,7 @@ sealed interface VeraCommand {
     data class RunScene(val sceneId: String) : VeraCommand
     data class CreateOfferPost(val title: String, val caption: String, val offerTag: String) : VeraCommand
     data object ArmSecurity : VeraCommand
-    data class GenerateVideo(val prompt: String) : VeraCommand
+    data class GenerateVideo(val prompt: String, val durationMinutes: Int = 1) : VeraCommand
     data class SetFlashlight(val enabled: Boolean) : VeraCommand
     data class AdjustVolume(val increase: Boolean) : VeraCommand
     data class SetMute(val muted: Boolean) : VeraCommand
@@ -38,6 +38,7 @@ sealed interface VeraCommand {
     data object ListMemories : VeraCommand
     data class AnalyzeStock(val symbol: String) : VeraCommand
     data class AnalyzeCreatorViews(val platform: String) : VeraCommand
+    data class GeneratePoster(val title: String, val badge: String) : VeraCommand
 }
 
 data class AiEngineResponse(
@@ -191,20 +192,27 @@ object LocalIntentEngine {
             )
         }
 
-        // 2. Realistic AI Video Generation
-        if (lower.contains("video") || lower.contains("வீடியோ") || lower.contains("reel") || lower.contains("movie") || lower.contains("film")) {
+        // 2. Free Long-Form Story / Script -> Realistic MP4 Video Generation (1 to 10 min!)
+        if (lower.contains("video") || lower.contains("வீடியோ") || lower.contains("reel") || lower.contains("movie") ||
+            lower.contains("film") || lower.contains("story") || lower.contains("script") ||
+            lower.contains("ஸ்டோரி") || lower.contains("ஸ்கிரிப்ட்") || lower.contains("கதை")
+        ) {
+            val durMatch = Regex("(\\d{1,2})\\s*(?:min|mins|minute|minutes|நிமிட|மினிட்ஸ்|மினிட்)", RegexOption.IGNORE_CASE).find(text)
+            val minutes = durMatch?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(1, 10) ?: 1
             val cleanedPrompt = text
+                .replace(Regex("(\\d{1,2})\\s*(?:min|mins|minute|minutes|நிமிட|மினிட்ஸ்|மினிட்)", RegexOption.IGNORE_CASE), " ")
                 .replace(
-                    Regex("(?i)\\b(generate|create|make|produce|render|show|me|a|an|free|realistic|cinematic|ai|video|reel|of|about|please|for)\\b"),
+                    Regex("(?i)\\b(generate|create|make|produce|render|show|me|a|an|free|realistic|cinematic|ai|video|reel|story|script|of|about|please|for)\\b"),
                     " "
                 )
-                .replace(Regex("(வீடியோ|உருவாக்கு|பண்ணு|கிரியேட்|ரியலிஸ்டிக்)"), " ")
+                .replace(Regex("(வீடியோ|உருவாக்கு|பண்ணு|கிரியேட்|ரியலிஸ்டிக்|ஸ்டோரி|ஸ்கிரிப்ட்|கதை|எடு)"), " ")
                 .replace(Regex("\\s+"), " ")
                 .trim()
                 .ifBlank { "dramatic cinematic sunset over coastal city realistic 4k" }
             return AiEngineResponse(
-                replyText = if (tamil) "ஓகே பாஸ், ரியலிஸ்டிக் வீடியோ இப்போ ஜெனரேட் பண்றேன்." else "Right away, boss. Generating your realistic video now.",
-                commands = listOf(VeraCommand.GenerateVideo(cleanedPrompt)),
+                replyText = if (tamil) "சரி பாஸ், $minutes நிமிட ஸ்டோரி ஸ்கிரிப்ட் எடுத்து ரியல் MP4 வீடியோ உருவாக்குறேன்."
+                else "Right away, boss. Writing a $minutes minute script and encoding your MP4 video now.",
+                commands = listOf(VeraCommand.GenerateVideo(cleanedPrompt, minutes)),
                 isAuthoritativeLocalReply = true
             )
         }
@@ -484,7 +492,21 @@ object LocalIntentEngine {
             }
         }
 
-        // 12. Business Reviews & Offers
+        // 12. Business Posters, Reviews & Offers
+        if (lower.contains("poster") || lower.contains("banner") || lower.contains("flyer") || lower.contains("போஸ்டர்") || lower.contains("பேனர்")) {
+            val discount = numberRegex.find(lower)?.value?.let { "$it% OFF" } ?: "SPECIAL OFFER"
+            val title = text
+                .replace(Regex("(?i)\\b(create|make|generate|ready|design|a|an|for|business|offer|poster|banner|flyer|please)\\b"), " ")
+                .replace(Regex("(போஸ்டர்|பேனர்|ரெடி|பண்ணு|உருவாக்கு|கிரியேட்)"), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+                .ifBlank { "Grand Weekend Sale" }
+            return AiEngineResponse(
+                replyText = if (tamil) "சரி பாஸ், $discount போஸ்டர் இப்பவே ரெடி பண்ணி கேலரில சேவ் பண்றேன்." else "Right away, boss. Creating your $discount poster now.",
+                commands = listOf(VeraCommand.GeneratePoster(title, discount)),
+                isAuthoritativeLocalReply = true
+            )
+        }
         if (lower.contains("review") || lower.contains("reply") || lower.contains("ரிவ்யூ")) {
             val pending = reviews.filter { it.status == ReviewStatus.PENDING }
             return if (pending.isEmpty()) {

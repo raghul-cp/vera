@@ -46,6 +46,10 @@ class MainActivity : ComponentActivity() {
                     onOpenVideo = vm::openVideoOverlay,
                     onCloseVideo = vm::closeVideoOverlay,
                     onSaveVideo = vm::saveActiveVideoToGallery,
+                    onScanMarkets = vm::scanTopMarkets,
+                    onGeneratePoster = vm::generateBusinessPoster,
+                    onSharePoster = vm::sharePoster,
+                    onApproveAndSendReview = vm::approveAndSendReview,
                     onUpdateSettings = vm::updateSettings,
                     onSelectAiProvider = vm::selectAiProvider
                 )

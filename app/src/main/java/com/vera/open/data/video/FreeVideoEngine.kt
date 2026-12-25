@@ -17,23 +17,34 @@ import java.net.URL
 import java.net.URLEncoder
 
 enum class VideoMode(val label: String) {
-    FREE_CINEMATIC_FRAMES("Free AI Cinematic Reel"),
+    FREE_CINEMATIC_FRAMES("Free AI Story MP4"),
     HF_SPACE_GRADIO("HuggingFace Space (Wan/LTX)"),
     LOCAL_VIDEO_API("Local Server (ComfyUI/GPU)")
 }
 
 sealed interface GeneratedVideoResult {
-    data class Mp4File(val localPath: String, val prompt: String) : GeneratedVideoResult
-    data class CinematicFrames(val framePaths: List<String>, val prompt: String) : GeneratedVideoResult
+    data class Mp4File(
+        val localPath: String,
+        val prompt: String,
+        val durationSec: Int = 0,
+        val narrationScript: String = ""
+    ) : GeneratedVideoResult
+
+    data class CinematicFrames(
+        val framePaths: List<String>,
+        val prompt: String
+    ) : GeneratedVideoResult
+
     data class Failed(val reason: String) : GeneratedVideoResult
 }
 
 /**
- * Pluggable free realistic AI video generator:
- * 1) Free zero-key multi-shot photorealistic reel via Pollinations AI frames animated with
- *    smooth Ken-Burns camera motion + crossfades directly inside the Vera viewport.
- * 2) Optional free public HuggingFace Space (Gradio API: Wan2.1 / LTX-Video / CogVideoX).
- * 3) Optional self-hosted ComfyUI / LAN video endpoint returning real .mp4.
+ * Self-contained open-source FREE video generator built right inside Vera (zero alternate apps!):
+ * 1) Plans a full multi-scene Story/Script storyboard (1 to 10 minutes) via [StoryScriptPlanner].
+ * 2) Fetches free photorealistic scene frames (Pollinations zero-key; procedural fallback offline).
+ * 3) Encodes a real playable H.264 `.mp4` with Ken-Burns motion, crossfades & subtitles using
+ *    Android's native hardware [Mp4VideoEncoder] (MediaCodec + MediaMuxer).
+ * 4) Optionally routes to a free HuggingFace Space (Wan2.1/LTX-Video) or self-hosted ComfyUI server.
  */
 object FreeVideoEngine {
 
@@ -43,14 +54,19 @@ object FreeVideoEngine {
         context: Context,
         prompt: String,
         mode: VideoMode,
+        durationMinutes: Int = 1,
+        isTamil: Boolean = true,
         customEndpoint: String = "",
         bearerToken: String = "",
+        aiBaseUrl: String = "",
+        aiModel: String = "",
+        aiApiKey: String = "",
         onProgress: (Float) -> Unit = {}
     ): GeneratedVideoResult = withContext(Dispatchers.IO) {
         val cleanPrompt = prompt.trim().ifBlank { "cinematic golden hour ocean waves realistic 4k" }
-        onProgress(0.1f)
+        onProgress(0.05f)
 
-        // 1. Try real MP4 endpoint if configured
+        // 1. Optional remote real MP4 diffusion endpoint if user configured one
         if (mode == VideoMode.HF_SPACE_GRADIO && customEndpoint.isNotBlank()) {
             val mp4 = runCatching { tryHuggingFaceSpace(context, customEndpoint, bearerToken, cleanPrompt, onProgress) }.getOrNull()
             if (mp4 != null) return@withContext mp4
@@ -59,39 +75,72 @@ object FreeVideoEngine {
             if (mp4 != null) return@withContext mp4
         }
 
-        // 2. Zero-key free photorealistic multi-shot cinematic reel fallback/default
-        generateFreeCinematicReel(context, cleanPrompt, onProgress)
-    }
+        // 2. Built-in open-source Story -> Script -> Photorealistic Frames -> Native H.264 MP4!
+        val minutes = durationMinutes.coerceIn(1, 10)
+        val storyboard = StoryScriptPlanner.plan(
+            topic = cleanPrompt,
+            targetMinutes = minutes,
+            isTamil = isTamil,
+            customApiBaseUrl = aiBaseUrl,
+            customModel = aiModel,
+            customApiKey = aiApiKey
+        )
+        onProgress(0.15f)
 
-    private fun generateFreeCinematicReel(
-        context: Context,
-        prompt: String,
-        onProgress: (Float) -> Unit
-    ): GeneratedVideoResult {
-        val shotPrompts = buildShotPrompts(prompt)
-        val outDir = File(context.cacheDir, "vera_video_${System.currentTimeMillis()}").apply { mkdirs() }
-        val paths = mutableListOf<String>()
+        val outDir = File(context.cacheDir, "vera_story_${System.currentTimeMillis()}").apply { mkdirs() }
+        // Download up to 12 unique photorealistic hero frames and reuse gracefully across long 10-min stories
+        val uniqueCount = storyboard.scenes.size.coerceAtMost(12)
+        val downloadedPaths = mutableListOf<String>()
 
-        shotPrompts.forEachIndexed { idx, shot ->
+        for (i in 0 until uniqueCount) {
+            val shot = storyboard.scenes[i].visualPrompt
             runCatching {
                 val encoded = URLEncoder.encode(shot, "UTF-8")
-                val seed = (prompt.hashCode() and 0x7FFF) + idx * 137
+                val seed = (cleanPrompt.hashCode() and 0x7FFF) + i * 193
                 val url = "https://image.pollinations.ai/prompt/$encoded?width=720&height=1280&nologo=true&enhance=true&seed=$seed"
                 val bytes = httpGetBytes(url)
                 if (bytes.size > 4096) {
-                    val file = File(outDir, "frame_${idx + 1}.jpg")
-                    file.writeBytes(bytes)
-                    paths.add(file.absolutePath)
+                    val f = File(outDir, "scene_${i + 1}.jpg")
+                    f.writeBytes(bytes)
+                    downloadedPaths.add(f.absolutePath)
                 }
             }
-            onProgress(0.15f + ((idx + 1).toFloat() / shotPrompts.size) * 0.8f)
+            onProgress(0.15f + ((i + 1).toFloat() / uniqueCount) * 0.4f)
         }
 
-        return if (paths.isNotEmpty()) {
-            onProgress(1f)
-            GeneratedVideoResult.CinematicFrames(paths, prompt)
-        } else {
-            GeneratedVideoResult.Failed("Network unavailable for free video frames")
+        val encodableScenes = storyboard.scenes.mapIndexed { idx, scene ->
+            val imgPath = if (downloadedPaths.isNotEmpty()) downloadedPaths[idx % downloadedPaths.size] else null
+            Mp4VideoEncoder.EncodableScene(
+                imagePath = imgPath,
+                narration = scene.narration,
+                durationSec = scene.durationSec
+            )
+        }
+
+        val mp4File = File(outDir, "vera_story_${minutes}m.mp4")
+        val encodedOk = Mp4VideoEncoder.encodeToMp4(
+            scenes = encodableScenes,
+            outputFile = mp4File,
+            onProgress = { p -> onProgress(0.55f + p * 0.45f) }
+        )
+
+        val combinedScript = storyboard.scenes.take(6).joinToString(" ") { it.narration }
+
+        return@withContext when {
+            encodedOk -> {
+                onProgress(1f)
+                GeneratedVideoResult.Mp4File(
+                    localPath = mp4File.absolutePath,
+                    prompt = cleanPrompt,
+                    durationSec = storyboard.totalDurationSec,
+                    narrationScript = combinedScript
+                )
+            }
+            downloadedPaths.isNotEmpty() -> {
+                onProgress(1f)
+                GeneratedVideoResult.CinematicFrames(downloadedPaths, cleanPrompt)
+            }
+            else -> GeneratedVideoResult.Failed("Could not encode video on this device.")
         }
     }
 
@@ -176,7 +225,7 @@ object FreeVideoEngine {
     fun saveVideoOrFrameToGallery(context: Context, path: String, isMp4: Boolean): Boolean = runCatching {
         val src = File(path)
         if (!src.exists()) return false
-        val name = if (isMp4) "Vera_${System.currentTimeMillis()}.mp4" else "Vera_${System.currentTimeMillis()}.jpg"
+        val name = if (isMp4) "Vera_Story_${System.currentTimeMillis()}.mp4" else "Vera_${System.currentTimeMillis()}.jpg"
         val mime = if (isMp4) "video/mp4" else "image/jpeg"
         val collection = if (isMp4) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         val relPath = if (isMp4) Environment.DIRECTORY_MOVIES + "/Vera" else Environment.DIRECTORY_PICTURES + "/Vera"
@@ -205,7 +254,7 @@ object FreeVideoEngine {
             requestMethod = "GET"
             connectTimeout = TIMEOUT_MS
             readTimeout = 40000
-            setRequestProperty("User-Agent", "VeraOpen/2.0")
+            setRequestProperty("User-Agent", "VeraOpen/3.1")
         }
         return try {
             if (conn.responseCode !in 200..299) throw IllegalStateException("HTTP ${conn.responseCode}")

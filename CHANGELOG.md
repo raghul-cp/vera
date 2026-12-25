@@ -2,6 +2,28 @@
 
 All notable changes to Vera Open will be documented in this file.
 
+## [3.2.0] - 2026-12-25
+
+### Added
+- **Auto Business Poster Studio (`PosterGenerator` + `BusinessAutoPanel`)**:
+  - Generates real **1080×1350 PNG** offer posters on-device using free photorealistic AI backgrounds + luxury dark-gold editorial frame, store name, offer badge, headline, caption, and CTA bar.
+  - Saves automatically to Phone Gallery (`Pictures/Vera`), supports 1-tap Share to WhatsApp/Instagram via `FileProvider`, and handles Tamil/English voice commands (*"25% offer Diwali போஸ்டர் ரெடி பண்ணு"*).
+  - Includes pending customer review approval queue with **Approve & Send to WhatsApp**.
+- **Stock & ETF Side Growth Analyzer (`StockAnalyzerPanel`)**:
+  - Accessible from the sleek translucent 📈 icon on the right edge of the zero-text Arc-Reactor Orb screen.
+  - Scans live Indian & US ETFs/stocks (`NIFTYBEES.NS`, `GOLDBEES.NS`, `RELIANCE.NS`, `TCS.NS`, `HDFCBANK.NS`, `SPY`, `QQQ`, `NVDA`) via Yahoo Finance public chart API.
+  - Ranks assets by **Growth Score (0–100)** combining `MA20`, `MA50`, `RSI-14`, and `MACD`, with 1-tap Tamil spoken readout and educational risk disclaimer.
+
+## [3.1.0] - 2026-12-25
+
+### Added
+- **Built-In Open-Source 10-Minute Script → Real H.264 `.mp4` Video Pipeline (`StoryScriptPlanner` + `Mp4VideoEncoder`)**:
+  - Generates full Tamil/English multi-scene storyboards (1 to 10 minutes / up to 50 scenes = 600 seconds) with zero paid API keys and zero alternate apps.
+  - Fetches unique photorealistic hero stills via free zero-key image generation (with rich atmospheric procedural fallback offline).
+  - Encodes real playable **H.264/AVC `.mp4`** directly on-device using Android's native hardware **`MediaCodec` + `MediaMuxer`** with Ken-Burns zoom/pan motion, soft crossfades, and burned-in Tamil/English subtitle narration (memory-safe even for 10-minute videos).
+  - Saves finished `.mp4` directly to phone Gallery (`Movies/Vera`) via `MediaStore` and auto-plays full-screen.
+  - Voice parser detects durations in Tamil & English (*"10 மினிட்ஸ் ஸ்டோரி வீடியோ..."*, *"5 minute script video about..."*).
+
 ## [3.0.0] - 2026-12-25
 
 ### Added
