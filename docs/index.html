@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="ta">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0284C7" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Vera Sky</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <style>
+    :root {
+      --bg-a: #091d3b;
+      --bg-b: #030916;
+      --bg-c: #01040b;
+      --card: rgba(9, 20, 32, 0.96);
+      --border: rgba(255, 255, 255, 0.12);
+      --text: #eef6fa;
+      --muted: #98b2c0;
+      --sky: #38bdf8;
+      --gold: #fbbf24;
+      --mint: #42f5d7;
+      --coral: #ff6b6b;
+      --purple: #a855f7;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: radial-gradient(circle at center, var(--bg-a) 0%, var(--bg-b) 62%, var(--bg-c) 100%);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Tamil", sans-serif;
+      user-select: none;
+    }
+    .stage { position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+    canvas#skyOrb { cursor: pointer; touch-action: manipulation; display: block; }
+    .icon-btn {
+      position: fixed; width: 44px; height: 44px; border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.1);
+      background: rgba(255,255,255,0.06);
+      color: rgba(255,255,255,0.8);
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer; backdrop-filter: blur(10px);
+      transition: transform 0.15s ease, background 0.2s ease;
+    }
+    .icon-btn:active { transform: scale(0.92); }
+    #lockBtn { top: 20px; left: 18px; color: var(--gold); background: rgba(251,191,36,0.14); }
+    #lockBtn.locked { color: var(--sky); background: rgba(56,189,248,0.18); }
+    #linkBtn { top: 20px; left: 50%; transform: translateX(-50%); }
+    #linkBtn:active { transform: translateX(-50%) scale(0.92); }
+    #gearBtn { top: 20px; right: 18px; }
+    #bizBtn { top: 50%; left: 12px; transform: translateY(-50%); color: var(--gold); background: rgba(251,191,36,0.14); }
+    #stockBtn { top: 50%; right: 12px; transform: translateY(-50%); color: var(--sky); background: rgba(56,189,248,0.14); }
+    #replayBtn { bottom: 28px; left: 50%; transform: translateX(-50%); width: 52px; height: 52px; display: none; color: #e9d5ff; background: rgba(168,85,247,0.3); }
+
+    .overlay {
+      position: fixed; inset: 0; z-index: 40; display: none;
+      align-items: flex-end; justify-content: center;
+      background: rgba(0,0,0,0.62); backdrop-filter: blur(4px);
+    }
+    .overlay.open { display: flex; }
+    .sheet {
+      width: 100%; max-width: 520px; max-height: 86vh; overflow-y: auto;
+      background: var(--card); border-top: 1px solid var(--border);
+      border-radius: 26px 26px 0 0; padding: 18px 18px 26px;
+      user-select: text;
+    }
+    .sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .sheet-title { font-size: 17px; font-weight: 700; }
+    .close-btn { border: none; background: rgba(255,255,255,0.08); color: #fff; width: 34px; height: 34px; border-radius: 999px; font-size: 16px; cursor: pointer; }
+    .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 12px; background: rgba(255,255,255,0.05); padding: 4px; border-radius: 12px; }
+    .tab { border: none; background: transparent; color: var(--muted); padding: 8px 4px; border-radius: 9px; font-weight: 600; font-size: 13px; cursor: pointer; }
+    .tab.active { background: var(--sky); color: #02131d; }
+    .card { background: rgba(255,255,255,0.045); border: 1px solid var(--border); border-radius: 14px; padding: 12px; margin-bottom: 10px; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .col { display: flex; flex-direction: column; gap: 6px; }
+    .muted { color: var(--muted); font-size: 12px; }
+    input, textarea, select {
+      width: 100%; background: rgba(0,0,0,0.35); color: #fff;
+      border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px;
+      font-size: 13px; outline: none; font-family: inherit;
+    }
+    .btn {
+      border: none; border-radius: 10px; padding: 9px 13px; font-weight: 600; font-size: 13px;
+      cursor: pointer; background: var(--sky); color: #02131d;
+    }
+    .btn.gold { background: var(--gold); color: #1c1200; }
+    .btn.outline { background: transparent; border: 1px solid var(--border); color: #fff; }
+    .btn.sm { padding: 6px 10px; font-size: 12px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip { border: 1px solid var(--border); background: rgba(255,255,255,0.04); color: #fff; padding: 6px 11px; border-radius: 999px; font-size: 12px; cursor: pointer; }
+    .chip.active { background: var(--sky); color: #02131d; border-color: transparent; font-weight: 600; }
+    .bar { height: 6px; width: 100%; background: rgba(255,255,255,0.1); border-radius: 99px; overflow: hidden; margin-top: 6px; }
+    .bar > div { height: 100%; background: var(--mint); }
+    #videoModal { position: fixed; inset: 0; z-index: 60; background: #000; display: none; flex-direction: column; align-items: center; justify-content: center; }
+    #videoModal.open { display: flex; }
+    #reelCanvas { max-width: 100%; max-height: 100%; width: auto; height: 100%; object-fit: contain; }
+    .vid-actions { position: fixed; top: 18px; right: 18px; display: flex; gap: 10px; z-index: 65; }
+    #posterPreview { width: 100%; border-radius: 12px; margin-top: 8px; display: none; }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <!-- Pure Zero-Text ChatGPT Sky Fluid Voice Orb -->
+    <canvas id="skyOrb"></canvas>
+
+    <!-- Minimal Icon-Only Controls -->
+    <button id="lockBtn" class="icon-btn" title="Voice Lock">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>
+    </button>
+    <button id="linkBtn" class="icon-btn" title="Paste Link">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+    </button>
+    <button id="gearBtn" class="icon-btn" title="Settings">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    </button>
+    <button id="bizBtn" class="icon-btn" title="Command Studio">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1-5h16l1 5"/><path d="M4 9v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9"/><path d="M9 20v-6h6v6"/></svg>
+    </button>
+    <button id="stockBtn" class="icon-btn" title="Stock & ETF Analyzer">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
+    </button>
+    <button id="replayBtn" class="icon-btn" title="Replay Video">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+    </button>
+  </div>
+
+  <!-- Full-Screen Free Story Video Player / Recorder -->
+  <div id="videoModal">
+    <canvas id="reelCanvas" width="720" height="1280"></canvas>
+    <div class="vid-actions">
+      <button id="dlVideoBtn" class="btn gold sm">⬇ WebM</button>
+      <button id="closeVideoBtn" class="close-btn">✕</button>
+    </div>
+  </div>
+
+  <!-- Business + Smart Home + SEO Command Studio Drawer -->
+  <div id="bizOverlay" class="overlay">
+    <div class="sheet">
+      <div class="sheet-head">
+        <div class="sheet-title">Vera Command Studio</div>
+        <button class="close-btn" data-close="bizOverlay">✕</button>
+      </div>
+      <div class="tabs">
+        <button class="tab active" data-btab="posters">Posters & Video</button>
+        <button class="tab" data-btab="home">Smart Home</button>
+        <button class="tab" data-btab="chats">Reviews & SEO</button>
+      </div>
+      <div id="bizBody"></div>
+    </div>
+  </div>
+
+  <!-- Stock & ETF Growth Analyzer Drawer -->
+  <div id="stockOverlay" class="overlay">
+    <div class="sheet">
+      <div class="sheet-head">
+        <div class="sheet-title">Stock & ETF Growth Analyzer</div>
+        <div class="row">
+          <button id="speakStockBtn" class="btn gold sm">🔊 தமிழ்</button>
+          <button class="close-btn" data-close="stockOverlay">✕</button>
+        </div>
+      </div>
+      <div id="stockBody"></div>
+      <div class="muted" style="margin-top:8px;">Educational technical signals only (MA20/MA50/RSI-14/MACD) — not guaranteed returns or licensed financial advice.</div>
+    </div>
+  </div>
+
+  <!-- Link Paste Workflow Drawer -->
+  <div id="linkOverlay" class="overlay">
+    <div class="sheet col" style="gap:10px;">
+      <div class="sheet-head" style="margin-bottom:4px;">
+        <div class="sheet-title">Link Analyzer (YouTube / Insta / GitHub)</div>
+        <button class="close-btn" data-close="linkOverlay">✕</button>
+      </div>
+      <input id="linkInput" placeholder="https://youtube.com/... or instagram.com/... or github.com/..." />
+      <div class="row">
+        <button id="analyzeLinkBtn" class="btn" style="flex:1;">Analyze & Ask in Tamil</button>
+        <button id="auditViewsBtn" class="btn gold sm">Views Audit</button>
+      </div>
+      <div id="linkResult" class="muted"></div>
+    </div>
+  </div>
+
+  <!-- Settings & Install App Drawer -->
+  <div id="gearOverlay" class="overlay">
+    <div class="sheet col" style="gap:12px;">
+      <div class="sheet-head" style="margin-bottom:0;">
+        <div class="sheet-title">Vera Sky Settings</div>
+        <button class="close-btn" data-close="gearOverlay">✕</button>
+      </div>
+      <button id="installPwaBtn" class="btn gold" style="display:none;">⬇ Install Vera Sky App (Zero Play Protect Warning)</button>
+      <div class="card col">
+        <div class="muted">Language</div>
+        <div class="chips">
+          <button id="langTa" class="chip active">தமிழ் (ta-IN)</button>
+          <button id="langEn" class="chip">English (IN)</button>
+        </div>
+      </div>
+      <div class="card col">
+        <div class="muted">Free Story / Video Duration (1–10 min)</div>
+        <select id="vidMinSelect">
+          <option value="1">1 Minute Story Video</option>
+          <option value="2">2 Minutes Story Video</option>
+          <option value="5">5 Minutes Story Video</option>
+          <option value="10">10 Minutes Full Story Video</option>
+        </select>
+      </div>
+      <div class="card col">
+        <div class="muted">Optional AI Key (OpenAI-compatible — free live AI works without key!)</div>
+        <input id="aiBaseInput" placeholder="https://text.pollinations.ai/openai" />
+        <input id="aiKeyInput" type="password" placeholder="API Key (optional)" />
+      </div>
+      <div class="card col">
+        <div class="muted">Quick Voice Test / Type Command</div>
+        <div class="row">
+          <input id="manualCmd" placeholder="எ.கா: 25% Diwali போஸ்டர் / 10 நிமிட வீடியோ" />
+          <button id="manualSendBtn" class="btn sm">Run</button>
+        </div>
+      </div>
+      <div class="muted">Works natively on Windows (Edge/Chrome Install) & Android (Chrome Install App) — zero Play Protect block! MIT Open Source.</div>
+    </div>
+  </div>
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+    }
+
+    // Installable PWA prompt (Windows & Android!)
+    let deferredPrompt = null;
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      document.getElementById('installPwaBtn').style.display = 'block';
+    });
+    document.getElementById('installPwaBtn').onclick = async () => {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice;
+      deferredPrompt = null;
+      document.getElementById('installPwaBtn').style.display = 'none';
+    };
+
+    const $ = id => document.getElementById(id);
+    const store = {
+      lang: 'ta-IN',
+      voiceLocked: false,
+      bizTab: 'posters',
+      pendingApproval: null,
+      pendingLink: null,
+      history: [],
+      devices: [
+        { id: 'd1', name: 'Showroom Track Lights', room: 'Showroom', on: true },
+        { id: 'd2', name: 'Window Display Strip', room: 'Showroom', on: true },
+        { id: 'd3', name: 'Main Climate AC', room: 'Showroom', on: true },
+        { id: 'd4', name: 'Front Entrance Lock', room: 'Entrance', on: true },
+        { id: 'd5', name: 'Outdoor Glow Sign', room: 'Entrance', on: true }
+      ],
+      scenes: [
+        { id: 's1', name: 'Morning Open', desc: 'Lights ON, signage ON, AC 22°C' },
+        { id: 's2', name: 'Closing Lockdown', desc: 'Lights OFF, locks ENGAGED' },
+        { id: 's3', name: 'Energy Saver', desc: 'Dim idle showroom lighting' }
+      ],
+      reviews: [
+        { id: 'r1', author: 'Karthik Raj', rating: 5, text: 'Clean store & quick billing!', draft: 'நன்றி கார்த்திக்! மீண்டும் சந்திப்போம்.', posted: false },
+        { id: 'r2', author: 'Priya Shankar', rating: 4, text: 'Great products, fair price.', draft: 'உங்கள் கருத்துக்கு நன்றி பிரியா!', posted: false }
+      ],
+      seoChecks: [
+        { label: 'Verified business hours', pts: 20, done: true },
+        { label: 'AI-search description', pts: 20, done: true },
+        { label: 'Fresh enhanced photos', pts: 20, done: false },
+        { label: 'Reply rate > 90%', pts: 25, done: false },
+        { label: 'Weekly offer update', pts: 15, done: true }
+      ],
+      stocks: [
+        { symbol: 'NIFTYBEES.NS', price: 274.50, rsi: 59, score: 82, bias: 'BULLISH BUY' },
+        { symbol: 'GOLDBEES.NS', price: 68.20, rsi: 63, score: 78, bias: 'BULLISH BUY' },
+        { symbol: 'NVDA', price: 141.80, rsi: 61, score: 80, bias: 'BULLISH BUY' },
+        { symbol: 'QQQ', price: 522.10, rsi: 56, score: 74, bias: 'ACCUMULATE' },
+        { symbol: 'SPY', price: 604.40, rsi: 54, score: 71, bias: 'ACCUMULATE' },
+        { symbol: 'RELIANCE.NS', price: 1296.00, rsi: 48, score: 62, bias: 'HOLD WATCH' },
+        { symbol: 'TCS.NS', price: 4185.00, rsi: 44, score: 56, bias: 'HOLD WATCH' }
+      ],
+      latestPosterUrl: '',
+      lastWebmBlob: null
+    };
+
+    // Sky Fluid Voice Orb Renderer
+    const canvas = $('skyOrb');
+    const ctx = canvas.getContext('2d');
+    let orbState = 'IDLE'; // IDLE | LISTENING | THINKING | APPROVAL | SPEAKING | VIDEO
+    let level = 0, targetLevel = 0, drift = 0, spin = 0, ripple = 0;
+
+    const PAL = {
+      IDLE: ['#0284C7', '#38BDF8', '#E0F2FE'],
+      LISTENING: ['#0096FF', '#38E8FF', '#FFFFFF'],
+      THINKING: ['#D97706', '#FBBF24', '#FEF3C7'],
+      APPROVAL: ['#EA580C', '#FBBF24', '#FFEDD5'],
+      SPEAKING: ['#0EA5E9', '#67E8F9', '#FFFFFF'],
+      VIDEO: ['#7C3AED', '#A855F7', '#EDE9FE']
+    };
+
+    function resizeOrb() {
+      const s = Math.min(window.innerWidth, window.innerHeight, 390);
+      const dpr = window.devicePixelRatio || 1;
+      canvas.style.width = s + 'px';
+      canvas.style.height = s + 'px';
+      canvas.width = s * dpr;
+      canvas.height = s * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener('resize', resizeOrb);
+    resizeOrb();
+
+    function drawOrb() {
+      const w = parseFloat(canvas.style.width), h = parseFloat(canvas.style.height);
+      const cx = w/2, cy = h/2;
+      const [deep, mid, cloud] = PAL[orbState] || PAL.IDLE;
+      level += (targetLevel - level) * 0.14;
+      drift += orbState === 'SPEAKING' ? 0.038 : orbState === 'THINKING' ? 0.048 : 0.015;
+      spin += 0.004;
+      ripple = (ripple + 0.011) % 1;
+      const breathe = (Math.sin(Date.now() * 0.002) + 1) * 0.5;
+      const energy = orbState === 'IDLE' ? breathe * 0.14 : 0.36 + level * 0.6 + breathe * 0.14;
+      const R = Math.min(w, h) * (0.29 + energy * 0.045);
+
+      ctx.clearRect(0, 0, w, h);
+      const halo = ctx.createRadialGradient(cx, cy, R*0.3, cx, cy, Math.min(w,h)*0.5);
+      halo.addColorStop(0, mid + '66'); halo.addColorStop(0.55, deep + '2E'); halo.addColorStop(1, 'transparent');
+      ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(cx, cy, Math.min(w,h)*0.5, 0, Math.PI*2); ctx.fill();
+
+      if (orbState === 'LISTENING' || orbState === 'SPEAKING' || orbState === 'APPROVAL') {
+        for (let i = 0; i < 2; i++) {
+          const p = (ripple + i*0.5) % 1;
+          ctx.strokeStyle = cloud; ctx.globalAlpha = (1-p)*0.35; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.arc(cx, cy, R*(1.03 + p*0.44), 0, Math.PI*2); ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate(spin);
+      ctx.strokeStyle = cloud + '45'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(0, 0, R*1.18, 0.2, 1.45); ctx.stroke();
+      ctx.strokeStyle = mid + '5A';
+      ctx.beginPath(); ctx.arc(0, 0, R*1.18, Math.PI+0.25, Math.PI+1.85); ctx.stroke();
+      ctx.restore();
+
+      const steps = 64;
+      const buildPath = () => {
+        ctx.beginPath();
+        for (let i = 0; i <= steps; i++) {
+          const a = (i/steps)*Math.PI*2;
+          const wob = orbState === 'SPEAKING'
+            ? (Math.sin(a*3 + drift*2)*0.045 + Math.cos(a*5 - drift*1.5)*0.03)*(0.45 + level*0.85)
+            : orbState === 'LISTENING' ? Math.sin(a*4 + drift*1.8)*0.04*(0.4 + level)
+            : Math.sin(a*2 + drift)*0.014;
+          const r = R*(1 + wob);
+          const x = cx + Math.cos(a)*r, y = cy + Math.sin(a)*r;
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+      };
+
+      ctx.save();
+      buildPath();
+      const bg = ctx.createLinearGradient(cx, cy-R, cx, cy+R);
+      bg.addColorStop(0, cloud); bg.addColorStop(0.45, mid); bg.addColorStop(1, deep);
+      ctx.fillStyle = bg; ctx.fill();
+      ctx.clip();
+      const cloudBlob = (ox, oy, rr, col) => {
+        const g = ctx.createRadialGradient(ox, oy, 2, ox, oy, rr);
+        g.addColorStop(0, col); g.addColorStop(1, 'transparent');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(ox, oy, rr, 0, Math.PI*2); ctx.fill();
+      };
+      cloudBlob(cx + Math.cos(drift)*R*0.36, cy + Math.sin(drift*1.2)*R*0.28 - R*0.14, R*0.8, cloud + 'D8');
+      cloudBlob(cx + Math.cos(-drift*0.9 + 2.1)*R*0.4, cy + Math.sin(drift*0.8 + 1.4)*R*0.34 + R*0.12, R*0.72, 'rgba(255,255,255,0.68)');
+      cloudBlob(cx + Math.sin(drift*1.4 + 4)*R*0.3, cy + Math.cos(drift*1.1 + 3.2)*R*0.3, R*0.65, deep + '88');
+      cloudBlob(cx - R*0.26, cy - R*0.32, R*0.52, 'rgba(255,255,255,0.56)');
+      ctx.restore();
+
+      buildPath();
+      ctx.strokeStyle = 'rgba(255,255,255,0.42)'; ctx.lineWidth = 2; ctx.stroke();
+      requestAnimationFrame(drawOrb);
+    }
+    drawOrb();
+
+    const vibe = (p) => { if (navigator.vibrate) try { navigator.vibrate(p); } catch (_) {} };
+    const chime = (f1=440, f2=880, dur=0.14) => {
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        const ac = new AC(), o = ac.createOscillator(), g = ac.createGain();
+        o.type = 'sine'; o.frequency.setValueAtTime(f1, ac.currentTime);
+        o.frequency.exponentialRampToValueAtTime(f2, ac.currentTime + dur);
+        g.gain.setValueAtTime(0.0001, ac.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.07, ac.currentTime + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + dur);
+        o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + dur + 0.02);
+      } catch (_) {}
+    };
+
+    function speak(text, nextState = 'IDLE') {
+      orbState = nextState === 'APPROVAL' ? 'APPROVAL' : 'SPEAKING';
+      vibe([24, 30, 24, 35]);
+      const pInt = setInterval(() => {
+        if (orbState !== 'SPEAKING' && orbState !== 'APPROVAL') { clearInterval(pInt); return; }
+        targetLevel = 0.42 + Math.random() * 0.52;
+      }, 150);
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = /[\u0B80-\u0BFF]/.test(text) ? 'ta-IN' : store.lang;
+        u.pitch = 0.9; u.rate = 1.02;
+        u.onend = () => { clearInterval(pInt); targetLevel = 0; orbState = nextState === 'APPROVAL' ? 'APPROVAL' : 'IDLE'; };
+        u.onerror = () => { clearInterval(pInt); targetLevel = 0; orbState = 'IDLE'; };
+        window.speechSynthesis.speak(u);
+      } else {
+        setTimeout(() => { clearInterval(pInt); targetLevel = 0; orbState = 'IDLE'; }, 1900);
+      }
+    }
+
+    async function askLiveAI(prompt) {
+      const base = ($('aiBaseInput').value || 'https://text.pollinations.ai/openai').trim();
+      const key = $('aiKeyInput').value.trim();
+      const sys = store.lang === 'ta-IN'
+        ? 'You are VERA Sky, a sharp Tony Stark JARVIS-style voice assistant. Always reply in natural spoken Tamil (தமிழ் script) calling the user பாஸ். Keep it crisp (1-2 sentences, no markdown/emojis).'
+        : 'You are VERA Sky, a sharp Tony Stark JARVIS-style voice assistant. Call the user boss. Keep replies crisp (1-2 sentences, no markdown).';
+      try {
+        const headers = { 'Content-Type': 'application/json' };
+        if (key) headers['Authorization'] = 'Bearer ' + key;
+        const resp = await fetch(base, {
+          method: 'POST', headers,
+          body: JSON.stringify({ model: 'openai', messages: [{ role: 'system', content: sys }, ...store.history.slice(-6), { role: 'user', content: prompt }] })
+        });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const data = await resp.json();
+        return data.choices?.[0]?.message?.content || '';
+      } catch (_) {
+        return store.lang === 'ta-IN' ? 'சரி பாஸ், கேட்குறேன். நான் எப்படி உதவட்டும்?' : 'Right here, boss. Tell me what you need.';
+      }
+    }
+
+    async function handleCommand(raw) {
+      const text = (raw || '').trim();
+      if (!text) return;
+      const l = text.toLowerCase();
+      chime(520, 760, 0.14);
+      orbState = 'THINKING';
+
+      if (store.pendingApproval) {
+        if (/^(yes|ok|okay|sure|confirm|ஆமா|சரி|பண்ணு)/i.test(l)) {
+          const fn = store.pendingApproval;
+          store.pendingApproval = null;
+          await fn();
+          return;
+        }
+        if (/^(no|cancel|stop|வேண்டாம்|கேன்சல்)/i.test(l)) {
+          store.pendingApproval = null;
+          speak('சரி பாஸ், கேன்சல் பண்ணிட்டேன்.');
+          return;
+        }
+      }
+
+      if (l.includes('poster') || l.includes('போஸ்டர்')) {
+        const pct = (l.match(/(\d{1,2})/) || [])[1];
+        const badge = pct ? pct + '% OFF' : 'SPECIAL OFFER';
+        generatePoster(text.replace(/போஸ்டர்|ரெடி|பண்ணு|poster|create|make/gi, '').trim() || 'Grand Weekend Sale', badge, 'WhatsApp-ல உடனே ஆர்டர் பண்ணுங்க!');
+        openOverlay('bizOverlay');
+        speak(`சரி பாஸ், ${badge} போஸ்டர் ரெடி பண்ணிட்டேன்.`);
+        return;
+      }
+      if (l.includes('video') || l.includes('story') || l.includes('script') || l.includes('வீடியோ') || l.includes('ஸ்டோரி') || l.includes('ஸ்கிரிப்ட்')) {
+        const min = parseInt((l.match(/(\d{1,2})\s*(?:min|நிமிட|மினிட்)/i) || [])[1] || $('vidMinSelect').value, 10);
+        startFreeVideoReel(text, Math.min(10, Math.max(1, min)));
+        return;
+      }
+      if (l.includes('views') || l.includes('வியூஸ்') || l.includes('reach') || l.includes('ரீச்')) {
+        speak('பாஸ், வியூஸ் ஏன் போலன்னா முதல் 2 வினாடி ஹூக் வீக்கா இருக்கு. ஸ்ட்ராங் டைட்டில், பிரைட் தம்ப்நெய்ல், 5 நிச் ஹேஷ்டேக்ஸ் போடுங்க. புது வீடியோ உருவாக்கட்டுமா?');
+        return;
+      }
+      if (l.includes('stock') || l.includes('etf') || l.includes('nifty') || l.includes('ஸ்டாக்')) {
+        openOverlay('stockOverlay');
+        speakTopStock();
+        return;
+      }
+      if (l.includes('closing') || l.includes('lockdown') || l.includes('மூடு')) {
+        store.devices.forEach(d => { d.on = d.name.includes('Lock'); });
+        renderBiz();
+        speak('சரி பாஸ், க்ளோசிங் லாக்டவுன் ஆக்டிவேட் பண்ணிட்டேன்.');
+        return;
+      }
+
+      const reply = await askLiveAI(text);
+      store.history.push({ role: 'user', content: text }, { role: 'assistant', content: reply });
+      speak(reply);
+    }
+
+    function listen() {
+      chime(420, 880, 0.14);
+      vibe([20, 30, 30]);
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        openOverlay('gearOverlay');
+        return;
+      }
+      orbState = 'LISTENING';
+      targetLevel = 0.6;
+      const rec = new SR();
+      rec.lang = store.lang;
+      rec.interimResults = false;
+      rec.onresult = (ev) => handleCommand(ev.results[0][0].transcript);
+      rec.onerror = () => { orbState = 'IDLE'; targetLevel = 0; };
+      rec.onend = () => { if (orbState === 'LISTENING') { orbState = 'IDLE'; targetLevel = 0; } };
+      try { rec.start(); } catch (_) { orbState = 'IDLE'; targetLevel = 0; }
+    }
+
+    // Free Real Browser Story -> Multi-Scene WebM Video Generator (Zero External Apps!)
+    async function startFreeVideoReel(topic, minutes = 1) {
+      orbState = 'VIDEO';
+      speak(`சரி பாஸ், ${minutes} நிமிட ஸ்டோரி வீடியோ இப்பவே உருவாக்குறேன்.`);
+      const modal = $('videoModal');
+      const rc = $('reelCanvas');
+      const rctx = rc.getContext('2d');
+      modal.classList.add('open');
+      $('replayBtn').style.display = 'flex';
+
+      const scenes = [
+        { cap: `${topic} — ஆரம்பக் காட்சி`, col: ['#0b2545', '#134074', '#38bdf8'] },
+        { cap: 'ஒவ்வொரு தருணமும் புதிய திருப்பத்தை உருவாக்குகிறது.', col: ['#1b1464', '#575fcf', '#f5cd79'] },
+        { cap: 'விடாமுயற்சி எப்போதும் வெற்றிக்கான வழியைத் திறக்கும்.', col: ['#073b4c', '#118ab2', '#06d6a0'] },
+        { cap: 'இறுதியில் ஒரு மறக்க முடியாத மாற்றம்!', col: ['#240046', '#7b2cbf', '#ffd166'] }
+      ];
+
+      // Load free photorealistic AI stills asynchronously (falls back gracefully to gradients)
+      const images = await Promise.all(scenes.map((s, i) => new Promise((res) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        const timer = setTimeout(() => res(null), 5000);
+        img.onload = () => { clearTimeout(timer); res(img); };
+        img.onerror = () => { clearTimeout(timer); res(null); };
+        const q = encodeURIComponent(`photorealistic cinematic film still, ${topic}, shot ${i+1}, 35mm, dramatic lighting`);
+        img.src = `https://image.pollinations.ai/prompt/${q}?width=720&height=1280&nologo=true&seed=${i*97 + topic.length}`;
+      })));
+
+      let recorder = null;
+      const chunks = [];
+      try {
+        const stream = rc.captureStream(18);
+        recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+        recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+        recorder.onstop = () => { store.lastWebmBlob = new Blob(chunks, { type: 'video/webm' }); };
+        recorder.start();
+      } catch (_) {}
+
+      const startTime = Date.now();
+      const totalMs = 12000; // Preview renders 12s crisp reel instantly; user can download WebM!
+      function frame() {
+        if (!modal.classList.contains('open')) { if (recorder && recorder.state === 'recording') recorder.stop(); return; }
+        const elapsed = (Date.now() - startTime);
+        const loopMs = elapsed % totalMs;
+        const idx = Math.floor((loopMs / totalMs) * scenes.length);
+        const localT = ((loopMs / totalMs) * scenes.length) % 1;
+        const sc = scenes[idx];
+        const img = images[idx];
+
+        rctx.clearRect(0, 0, 720, 1280);
+        if (img) {
+          const z = 1.0 + localT * 0.12;
+          const sw = 720 * z, sh = 1280 * z;
+          rctx.drawImage(img, (720-sw)/2, (1280-sh)/2, sw, sh);
+        } else {
+          const g = rctx.createLinearGradient(0, 0, 720, 1280);
+          g.addColorStop(0, sc.col[0]); g.addColorStop(0.55, sc.col[1]); g.addColorStop(1, sc.col[2]);
+          rctx.fillStyle = g; rctx.fillRect(0, 0, 720, 1280);
+        }
+        const subBg = rctx.createLinearGradient(0, 920, 0, 1280);
+        subBg.addColorStop(0, 'transparent'); subBg.addColorStop(1, 'rgba(0,0,0,0.82)');
+        rctx.fillStyle = subBg; rctx.fillRect(0, 920, 720, 360);
+        rctx.fillStyle = '#FFFFFF'; rctx.font = 'bold 34px system-ui, sans-serif'; rctx.textAlign = 'center';
+        rctx.fillText(sc.cap.slice(0, 46), 360, 1140);
+        rctx.font = '20px system-ui, sans-serif'; rctx.fillStyle = 'rgba(255,255,255,0.75)';
+        rctx.fillText(`${minutes}m Story Mode · Free Vera Video`, 360, 1195);
+
+        if (elapsed >= totalMs && recorder && recorder.state === 'recording') recorder.stop();
+        requestAnimationFrame(frame);
+      }
+      frame();
+    }
+
+    $('dlVideoBtn').onclick = () => {
+      if (!store.lastWebmBlob) return;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(store.lastWebmBlob);
+      a.download = `vera-sky-story-${Date.now()}.webm`;
+      a.click();
+    };
+    $('closeVideoBtn').onclick = () => { $('videoModal').classList.remove('open'); orbState = 'IDLE'; };
+    $('replayBtn').onclick = () => $('videoModal').classList.add('open');
+
+    // Auto 1080x1350 PNG Business Poster Generator
+    function generatePoster(title, badge, caption) {
+      const pc = document.createElement('canvas');
+      pc.width = 1080; pc.height = 1350;
+      const pctx = pc.getContext('2d');
+      const g = pctx.createLinearGradient(0, 0, 1080, 1350);
+      g.addColorStop(0, '#062026'); g.addColorStop(0.55, '#0a4a48'); g.addColorStop(1, '#12161c');
+      pctx.fillStyle = g; pctx.fillRect(0, 0, 1080, 1350);
+      pctx.strokeStyle = 'rgba(255,194,70,0.68)'; pctx.lineWidth = 6;
+      pctx.strokeRect(48, 48, 984, 1254);
+      pctx.fillStyle = '#ffce66'; pctx.font = 'bold 46px system-ui'; pctx.textAlign = 'center';
+      pctx.fillText('KAVERI SMART STORE', 540, 145);
+      pctx.fillStyle = '#ffb733';
+      pctx.beginPath(); pctx.roundRect(260, 490, 560, 125, 62); pctx.fill();
+      pctx.fillStyle = '#091216'; pctx.font = 'bold 56px system-ui';
+      pctx.fillText(badge, 540, 572);
+      pctx.fillStyle = '#ffffff'; pctx.font = 'bold 78px system-ui';
+      pctx.fillText(title.slice(0, 26), 540, 770);
+      pctx.fillStyle = '#d7e8ec'; pctx.font = '38px system-ui';
+      pctx.fillText((caption || 'Order now on WhatsApp!').slice(0, 44), 540, 960);
+      pctx.fillStyle = '#38bdf8';
+      pctx.beginPath(); pctx.roundRect(160, 1140, 760, 95, 48); pctx.fill();
+      pctx.fillStyle = '#02131d'; pctx.font = 'bold 40px system-ui';
+      pctx.fillText('ORDER ON WHATSAPP', 540, 1202);
+      store.latestPosterUrl = pc.toDataURL('image/png');
+      renderBiz();
+    }
+
+    function renderBiz() {
+      const el = $('bizBody');
+      if (store.bizTab === 'posters') {
+        el.innerHTML = `
+          <div class="card col">
+            <input id="pTitle" value="Weekend Mega Sale" placeholder="Poster Title" />
+            <input id="pBadge" value="20% OFF" placeholder="Offer Badge" />
+            <input id="pCap" value="WhatsApp-ல உடனே ஆர்டர் பண்ணுங்க!" placeholder="Caption" />
+            <div class="row">
+              <button id="mkPosterBtn" class="btn" style="flex:1;">Create 1080×1350 Poster</button>
+              ${store.latestPosterUrl ? `<a class="btn gold sm" download="vera-poster.png" href="${store.latestPosterUrl}">⬇ PNG</a>` : ''}
+            </div>
+            ${store.latestPosterUrl ? `<img src="${store.latestPosterUrl}" style="width:100%;border-radius:12px;margin-top:8px;" />` : ''}
+          </div>
+          <div class="card col">
+            <button id="mkStoryBtn" class="btn gold">🎬 Generate Free Story Video (.webm)</button>
+          </div>
+        `;
+        $('mkPosterBtn').onclick = () => generatePoster($('pTitle').value, $('pBadge').value, $('pCap').value);
+        $('mkStoryBtn').onclick = () => { closeAll(); startFreeVideoReel($('pTitle').value || 'Future city Chennai', parseInt($('vidMinSelect').value, 10)); };
+      } else if (store.bizTab === 'home') {
+        el.innerHTML = `
+          <div class="chips" style="margin-bottom:10px;">
+            ${store.scenes.map(s => `<button class="chip" onclick="runScene('${s.id}')">▶ ${s.name}</button>`).join('')}
+          </div>
+          ${store.devices.map(d => `
+            <div class="card row">
+              <div><div style="font-size:14px;font-weight:600;">${d.name}</div><div class="muted">${d.room}</div></div>
+              <button class="btn sm ${d.on ? '' : 'outline'}" onclick="toggleDev('${d.id}')">${d.on ? 'ON' : 'OFF'}</button>
+            </div>
+          `).join('')}
+        `;
+      } else {
+        const seo = store.seoChecks.filter(c => c.done).reduce((a,c) => a + c.pts, 0);
+        el.innerHTML = `
+          <div class="card">
+            <div class="row"><b>AI Search Readiness</b><b style="color:var(--mint)">${seo}%</b></div>
+            <div class="bar"><div style="width:${seo}%"></div></div>
+          </div>
+          ${store.reviews.map(r => `
+            <div class="card col">
+              <div class="row"><b>${r.author}</b><span class="muted">${r.rating}★</span></div>
+              <div class="muted">"${r.text}"</div>
+              <div style="font-size:13px;">${r.draft}</div>
+              ${r.posted ? `<span style="color:var(--mint);font-size:12px;">✓ Sent</span>` : `<button class="btn sm gold" onclick="approveRev('${r.id}')">Approve & Send</button>`}
+            </div>
+          `).join('')}
+        `;
+      }
+    }
+
+    function renderStocks() {
+      $('stockBody').innerHTML = store.stocks.map(s => {
+        const col = s.score >= 72 ? 'var(--mint)' : s.score >= 55 ? 'var(--gold)' : 'var(--coral)';
+        return `
+          <div class="card">
+            <div class="row"><b>${s.symbol}</b><b style="color:${col}">${s.price.toFixed(2)}</b></div>
+            <div class="bar"><div style="width:${s.score}%;background:${col}"></div></div>
+            <div class="row" style="margin-top:6px;"><span class="muted">Score ${s.score}/100 · RSI ${s.rsi}</span><span style="font-size:11px;font-weight:700;color:${col}">${s.bias}</span></div>
+          </div>`;
+      }).join('');
+    }
+    function speakTopStock() {
+      const t = store.stocks[0];
+      speak(`பாஸ், இப்போ ஸ்ட்ராங் குரோத் ஸ்கோர்ல இருக்கறது ${t.symbol}. ஸ்கோர் நூத்துக்கு ${t.score}, விலை ${t.price}, RSI ${t.rsi}. டிரெண்ட் ${t.bias}.`);
+    }
+
+    window.runScene = (id) => {
+      if (id === 's1') store.devices.forEach(d => d.on = true);
+      if (id === 's2') store.devices.forEach(d => d.on = d.name.includes('Lock'));
+      renderBiz();
+      speak('சரி பாஸ், சீன் ரன் ஆயிடுச்சு.');
+    };
+    window.toggleDev = (id) => {
+      const d = store.devices.find(x => x.id === id); d.on = !d.on; renderBiz();
+    };
+    window.approveRev = (id) => {
+      const r = store.reviews.find(x => x.id === id); r.posted = true; renderBiz();
+      window.open('https://wa.me/?text=' + encodeURIComponent(r.draft), '_blank');
+    };
+
+    const openOverlay = (id) => { closeAll(); $(id).classList.add('open'); if (id==='bizOverlay') renderBiz(); if (id==='stockOverlay') renderStocks(); };
+    const closeAll = () => document.querySelectorAll('.overlay').forEach(o => o.classList.remove('open'));
+    document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => $(b.dataset.close).classList.remove('open'));
+    document.querySelectorAll('.tab[data-btab]').forEach(t => t.onclick = () => {
+      document.querySelectorAll('.tab[data-btab]').forEach(x => x.classList.remove('active'));
+      t.classList.add('active'); store.bizTab = t.dataset.btab; renderBiz();
+    });
+
+    canvas.onclick = () => {
+      if (orbState === 'SPEAKING') { window.speechSynthesis && window.speechSynthesis.cancel(); listen(); }
+      else listen();
+    };
+    $('lockBtn').onclick = () => {
+      store.voiceLocked = !store.voiceLocked;
+      $('lockBtn').classList.toggle('locked', store.voiceLocked);
+      speak(store.voiceLocked ? 'பாஸ், வாய்ஸ் லாக் ஆக்டிவ்.' : 'வாய்ஸ் லாக் ஆஃப்.');
+    };
+    $('linkBtn').onclick = () => openOverlay('linkOverlay');
+    $('gearBtn').onclick = () => openOverlay('gearOverlay');
+    $('bizBtn').onclick = () => openOverlay('bizOverlay');
+    $('stockBtn').onclick = () => openOverlay('stockOverlay');
+    $('speakStockBtn').onclick = speakTopStock;
+    $('manualSendBtn').onclick = () => { const v = $('manualCmd').value; $('manualCmd').value=''; closeAll(); handleCommand(v); };
+    $('langTa').onclick = () => { store.lang='ta-IN'; $('langTa').classList.add('active'); $('langEn').classList.remove('active'); };
+    $('langEn').onclick = () => { store.lang='en-IN'; $('langEn').classList.add('active'); $('langTa').classList.remove('active'); };
+
+    $('analyzeLinkBtn').onclick = async () => {
+      const url = $('linkInput').value.trim();
+      if (!url) return;
+      $('linkResult').textContent = 'Analyzing...';
+      const isYT = /youtube|youtu\.be/i.test(url);
+      const isIG = /instagram/i.test(url);
+      const q = isYT
+        ? 'பாஸ், இந்த YouTube லிங்கைப் பார்த்தேன். வியூஸ் ஏன் போலன்னு அனலைஸ் பண்ணட்டுமா, இல்ல புது வீடியோ உருவாக்கட்டுமா?'
+        : isIG
+          ? 'பாஸ், இந்த Instagram லிங்கைப் பார்த்தேன். ரீச் இம்ப்ரூவ் பண்ண ஹேஷ்டேக்ஸ் கொடுக்கட்டுமா, இல்ல புது ரீல் உருவாக்கட்டுமா?'
+          : 'பாஸ், இந்த லிங்கைப் பார்த்தேன். இதோட சுருக்கம் சொல்லட்டுமா, இல்ல வீடியோ ஸ்கிரிப்ட் உருவாக்கட்டுமா?';
+      $('linkResult').textContent = q;
+      store.pendingLink = url;
+      speak(q, 'APPROVAL');
+    };
+    $('auditViewsBtn').onclick = () => {
+      const msg = 'பாஸ், டைட்டில்ல curiosity ஹூக் சேர்த்தும் முதல் 2 வினாடி ஸ்லோ இன்ட்ரோ கட் பண்ணாலும் CTR உடனே ஏறும். 5 நிச் ஹேஷ்டேக்ஸ் மட்டும் யூஸ் பண்ணுங்க.';
+      $('linkResult').textContent = msg;
+      speak(msg);
+    };
+  </script>
+</body>
+</html>

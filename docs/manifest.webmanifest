@@ -1,0 +1,19 @@
+{
+  "name": "Vera Sky — Voice AI Assistant",
+  "short_name": "Vera Sky",
+  "description": "Tamil-first fluid Voice AI, Free Story-to-Video Studio, Business Poster Generator, Smart Home Controller & Stock/ETF Analyzer.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#030916",
+  "theme_color": "#0284C7",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

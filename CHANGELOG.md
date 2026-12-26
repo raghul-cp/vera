@@ -2,6 +2,18 @@
 
 All notable changes to Vera Open will be documented in this file.
 
+## [5.0.0] - 2026-12-26
+
+### Added & Fixed
+- **Windows Desktop App & Zero-Play-Protect-Block Web App (PWA)**:
+  - Published **Vera Sky PWA** (`docs/index.html`, `manifest.webmanifest`, `sw.js`, `icon.svg`) ready for **GitHub Pages** (`https://raghul-cp.github.io/vera/`). Install directly in **Windows Edge/Chrome** or **Android Chrome** ("Install app") with **zero Play Protect blocking** and full offline caching.
+  - Added native Go **Windows desktop launcher (`windows/main.go` → `VeraSky.exe`)** + offline `VeraSky-Standalone.html` packaged as **`VeraSky-Windows-v5.0.0.zip`**.
+  - Added browser-native free **Story Video `.webm` export** (`canvas.captureStream` + `MediaRecorder`), **1080×1350 PNG Poster download**, Link & Views Analyzer, Smart Home Studio, and Stock & ETF Growth Analyzer right in the PWA!
+- **Play-Protect-Friendly Standard Android APK Flavor (`standard` vs `full`)**:
+  - Removed **`BIND_ACCESSIBILITY_SERVICE`** and global `usesCleartextTraffic="true"` from the default **`standard` APK (`vera-sky-v5.0.0-standard.apk`)** — eliminates Google Play Protect's Enhanced Fraud Protection auto-block triggered by sideloaded APKs declaring Accessibility services.
+  - Added strict HTTPS-first `network_security_config.xml` (cleartext restricted to local home-hub hostnames only).
+  - Kept optional `VeraAccessibilityService` in the separate power-user **`full` flavor (`vera-sky-v5.0.0-full-accessibility.apk`)**.
+
 ## [4.0.0] - 2026-12-25
 
 ### Changed & Fixed

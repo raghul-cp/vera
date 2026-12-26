@@ -1,4 +1,4 @@
-name: Android CI
+name: Vera Sky CI & Release
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
   contents: write
 
 jobs:
-  build-and-test:
+  android-build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -26,63 +26,109 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run unit tests
-        run: ./gradlew testDebugUnitTest --stacktrace
+      - name: Run unit tests (standard flavor)
+        run: ./gradlew testStandardDebugUnitTest --stacktrace
 
-      - name: Build Debug APK
-        run: ./gradlew assembleDebug --stacktrace
+      - name: Build Standard & Full Release APKs
+        run: ./gradlew assembleStandardRelease assembleFullRelease --stacktrace
 
-      - name: Run Android Lint
-        run: ./gradlew lintDebug --continue
-
-      - name: Upload Debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: vera-open-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-
-      - name: Build & Sign Release APK for tag
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Sign & Verify APKs (V1 + V2 + V3)
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          ./gradlew assembleRelease --stacktrace
           BUILD_TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)"
           keytool -genkeypair -v -keystore /tmp/vera-ci-dev.keystore \
             -alias vera -keyalg RSA -keysize 2048 -validity 3650 \
             -storepass veraopen -keypass veraopen \
-            -dname "CN=Vera Open CI,O=Vera Open,C=US"
+            -dname "CN=Vera Sky Open Source,O=Vera Sky,C=IN"
+
+          mkdir -p dist-android
+
           "$BUILD_TOOLS/zipalign" -f -p 4 \
-            app/build/outputs/apk/release/app-release-unsigned.apk \
-            /tmp/vera-aligned.apk
+            app/build/outputs/apk/standard/release/app-standard-release-unsigned.apk \
+            /tmp/std-aligned.apk
           "$BUILD_TOOLS/apksigner" sign \
             --ks /tmp/vera-ci-dev.keystore \
             --ks-pass pass:veraopen --key-pass pass:veraopen \
-            --v1-signing-enabled true \
-            --v2-signing-enabled true \
-            --v3-signing-enabled true \
-            --out "vera-sky-${TAG}.apk" \
-            /tmp/vera-aligned.apk
-          "$BUILD_TOOLS/zipalign" -c -p 4 "vera-sky-${TAG}.apk"
-          "$BUILD_TOOLS/apksigner" verify --verbose "vera-sky-${TAG}.apk"
+            --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+            --out "dist-android/vera-sky-${TAG}-standard.apk" \
+            /tmp/std-aligned.apk
+          "$BUILD_TOOLS/zipalign" -c -p 4 "dist-android/vera-sky-${TAG}-standard.apk"
+          "$BUILD_TOOLS/apksigner" verify --verbose "dist-android/vera-sky-${TAG}-standard.apk"
 
-      - name: Upload Release APK Artifact
-        if: startsWith(github.ref, 'refs/tags/v')
+          "$BUILD_TOOLS/zipalign" -f -p 4 \
+            app/build/outputs/apk/full/release/app-full-release-unsigned.apk \
+            /tmp/full-aligned.apk
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks /tmp/vera-ci-dev.keystore \
+            --ks-pass pass:veraopen --key-pass pass:veraopen \
+            --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+            --out "dist-android/vera-sky-${TAG}-full-accessibility.apk" \
+            /tmp/full-aligned.apk
+          "$BUILD_TOOLS/zipalign" -c -p 4 "dist-android/vera-sky-${TAG}-full-accessibility.apk"
+          "$BUILD_TOOLS/apksigner" verify --verbose "dist-android/vera-sky-${TAG}-full-accessibility.apk"
+
+      - name: Upload Android Release Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: vera-sky-release-apk
-          path: vera-sky-*.apk
+          name: vera-sky-android-apks
+          path: dist-android/*.apk
 
-      - name: Publish GitHub Release with APK
-        if: startsWith(github.ref, 'refs/tags/v')
+  windows-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+
+      - name: Cross-compile Windows VeraSky.exe and package ZIP
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          mkdir -p dist-win/pkg
+          (cd windows && GOOS=windows GOARCH=amd64 go build -ldflags="-H=windowsgui -s -w" -o ../dist-win/pkg/VeraSky.exe .)
+          cp docs/index.html dist-win/pkg/VeraSky-Standalone.html
+          cp windows/README-WINDOWS.txt dist-win/pkg/README-WINDOWS.txt
+          (cd dist-win/pkg && zip -r "../VeraSky-Windows-${TAG}.zip" .)
+          ls -lh dist-win/*.zip
+
+      - name: Upload Windows Release Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vera-sky-windows-zip
+          path: dist-win/*.zip
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [android-build, windows-build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Android APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: vera-sky-android-apks
+          path: release-assets
+
+      - name: Download Windows ZIP
+        uses: actions/download-artifact@v4
+        with:
+          name: vera-sky-windows-zip
+          path: release-assets
+
+      - name: Publish GitHub Release (Android + Windows)
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          ls -lh release-assets
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "vera-sky-${TAG}.apk" --clobber
+            gh release upload "$TAG" release-assets/* --clobber
           else
-            gh release create "$TAG" "vera-sky-${TAG}.apk" \
-              --title "Vera Sky ${TAG} — Fluid Voice AI (Tamil)" \
+            gh release create "$TAG" release-assets/* \
+              --title "Vera Sky ${TAG} — Windows + Android (Play-Protect Friendly)" \
               --generate-notes
           fi

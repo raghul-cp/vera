@@ -14,12 +14,25 @@ android {
         applicationId = "com.vera.sky"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "4.0.0"
+        versionCode = 7
+        versionName = "5.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
+        }
+    }
+
+    flavorDimensions += "mode"
+    productFlavors {
+        create("standard") {
+            dimension = "mode"
+            applicationId = "com.vera.sky"
+        }
+        create("full") {
+            dimension = "mode"
+            applicationId = "com.vera.sky.full"
+            versionNameSuffix = "-full"
         }
     }
 
