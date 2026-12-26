@@ -123,12 +123,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
         run: |
           ls -lh release-assets
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --clobber
+          if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* -R "$REPO" --clobber
           else
-            gh release create "$TAG" release-assets/* \
+            gh release create "$TAG" release-assets/* -R "$REPO" \
               --title "Vera Sky ${TAG} — Windows + Android (Play-Protect Friendly)" \
               --generate-notes
           fi
